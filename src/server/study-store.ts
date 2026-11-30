@@ -112,7 +112,7 @@ function normalizeBlock(value: any, previous?: StudyQuestionBlock): StudyBlock {
     }
   }
   if (value?.type === 'image' || value?.type === 'ink') return { id, type: value.type, asset_id: safeId(value.asset_id, 'study asset id'), caption: text(value.caption, 500) }
-  return { id, type: 'markdown', content: String(value?.content || '').slice(0, 50_000) }
+  return { id, type: 'markdown', content: String(value?.content || '') }
 }
 function normalizeBlocks(value: unknown, previous: StudyBlock[] = []): StudyBlock[] {
   if (!Array.isArray(value)) throw new Error('笔记内容无效')

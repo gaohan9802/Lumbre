@@ -5,6 +5,10 @@ export function sessionTitleFromMessage(text: string) {
   return clean ? clean.slice(0, 24) : '新的对话'
 }
 
+export function assistantReplyId(turnId: string) {
+  return `reply:${turnId}`
+}
+
 export function snapshotOfMessage(message: ChatMessage): MessageVersion {
   return {
     route: message.route,

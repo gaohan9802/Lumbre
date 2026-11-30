@@ -32,6 +32,7 @@ import { readChatEventStream } from '@/features/chat/api/event-stream'
 import { loadEarlierChat, syncChatNow } from '@/features/chat/sync/ChatSync'
 import { flushChatOutbox, queueChatAppend } from '@/features/chat/sync/outbox'
 import { CHAT_PAGE_SIZE, useChatViewState } from '@/features/chat/view/useChatViewState'
+import { assistantReplyId } from '@/features/chat/sessions/messages'
 import { prepareChatMessage, type PencilDrawingResult } from '@/features/chat/view/prepareChatMessage'
 import { setToolDisplayLabelOverrides, toolDisplayInput, toolDisplayLabel } from '@/features/chat/tool-display'
 import { StreamingReply } from '@/features/chat/components/StreamingReply'
@@ -1059,7 +1060,7 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
     await doSend(apiMessages, async (data) => {
       const assistantContent = data.content || data.error || '...'
       const assistantMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
+        id: assistantReplyId(userMsg.id),
         role: 'assistant',
         content: assistantContent,
         timestamp: Date.now(),
@@ -1204,7 +1205,7 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
           addMessageVersion(nextMsg.id, reply, activeSession?.id)
           void syncChatNow()
         } else {
-          const assistantMsg: ChatMessage = { id: (Date.now() + 1).toString(), role: 'assistant', ...reply }
+          const assistantMsg: ChatMessage = { id: assistantReplyId(msg.id), role: 'assistant', ...reply }
           await durableAppend(activeSession, assistantMsg)
           addMessage(assistantMsg, activeSession?.id)
         }

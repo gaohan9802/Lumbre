@@ -132,6 +132,18 @@ test('long blocks are paged below the tool context budget', () => {
   assert.equal(JSON.stringify(context).length < 12_000, true)
 })
 
+test('long markdown is never silently truncated', () => {
+  const field = study.createStudyField('长文')
+  const note = study.createStudyNote(field.id, '长文测试')
+  const content = '长'.repeat(60_000)
+  const saved = study.saveStudyNote(note.id, note.updated_at, { blocks: [{ id: 'long-body', type: 'markdown', content }] })
+  assert.equal(saved.blocks[0]?.type === 'markdown' ? saved.blocks[0].content.length : 0, content.length)
+  assert.throws(
+    () => study.saveStudyNote(saved.id, saved.updated_at, { blocks: [{ id: 'too-long', type: 'markdown', content: '太'.repeat(500_001) }] }),
+    /最多 50 万字/,
+  )
+})
+
 test('Star answers are idempotent and survive a later user note save', () => {
   const first = study.answerStudyQuestion(noteId, questionId, '因为函数要求单值对应。', 'answer-operation-1')
   const retried = study.answerStudyQuestion(noteId, questionId, '重试不应重复。', 'answer-operation-1')

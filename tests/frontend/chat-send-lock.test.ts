@@ -27,3 +27,9 @@ test('a nose poke appears before its request finishes', () => {
   assert.match(poke, /JSON\.stringify\(\{ sessionId \}\)/)
   assert.match(poke, /filter\(poke => poke\.id !== optimisticPoke\.id\)/)
 })
+
+test('normal send and cross-device recovery share one deterministic reply id', () => {
+  assert.match(source, /id: assistantReplyId\(userMsg\.id\)/)
+  assert.match(source, /id: assistantReplyId\(msg\.id\)/)
+  assert.doesNotMatch(source, /assistantMsg: ChatMessage = \{ id: \(Date\.now\(\) \+ 1\)\.toString\(\)/)
+})

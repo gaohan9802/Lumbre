@@ -25,6 +25,7 @@ export function HabitTrackerView() {
   const [newName, setNewName] = useState('')
   const [yearOpen, setYearOpen] = useState(false)
   const [yearHabitId, setYearHabitId] = useState('')
+  const [activeHabitId, setActiveHabitId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addMadridDays(start, index)), [start])
   const load = useCallback(async () => {
@@ -51,20 +52,20 @@ export function HabitTrackerView() {
   const rename = async (habit: Habit) => {
     const value = window.prompt('修改习惯名称', habit.name)?.trim()
     if (!value || value === habit.name) return
-    try { await habitApi.act('rename', { id: habit.id, name: value }); await load() }
+    try { await habitApi.act('rename', { id: habit.id, name: value }); setActiveHabitId(null); await load() }
     catch (cause: any) { setError(cause?.message || '修改失败') }
   }
   const archive = async (habit: Habit) => {
     if (!window.confirm(`归档“${habit.name}”吗？已有打卡记录会保留。`)) return
-    try { await habitApi.act('archive', { id: habit.id }); await load() }
+    try { await habitApi.act('archive', { id: habit.id }); setActiveHabitId(null); await load() }
     catch (cause: any) { setError(cause?.message || '归档失败') }
   }
   const year = Number(today.slice(0, 4))
   const yearHabit = habits.find(habit => habit.id === yearHabitId)
   const completed = new Set(yearHabit?.completed_dates || [])
 
-  return <div className="receipt-stage pointer-events-none flex h-full w-full items-center justify-center p-4">
-    <div className={`receipt-ticket pointer-events-auto relative max-h-[92dvh] w-full max-w-2xl overflow-y-auto p-5 font-receipt sm:p-6 ${night ? 'receipt-ticket-night todo-receipt-night' : ''}`}>
+  return <div className="receipt-stage pointer-events-none flex h-full w-full min-w-0 items-center justify-center overflow-x-hidden p-2 sm:p-4">
+    <div className={`receipt-ticket pointer-events-auto relative max-h-[92dvh] min-w-0 w-full max-w-2xl overflow-x-hidden overflow-y-auto p-4 font-receipt sm:p-6 ${night ? 'receipt-ticket-night todo-receipt-night' : ''}`}>
       <header className="relative text-center">
         <button onClick={() => setYearOpen(true)} className="absolute right-0 top-0 rounded border border-receipt-stamp/35 px-2 py-1 text-[9px] font-bold tracking-[.12em] text-receipt-stamp">全年</button>
         <h2 className="text-[21px] font-bold tracking-[.08em] text-receipt-ink">Habit Tracker</h2>
@@ -72,7 +73,7 @@ export function HabitTrackerView() {
       </header>
 
       <div className="receipt-ticket-rule my-4" />
-      <div className="mb-3 grid grid-cols-[minmax(7rem,1fr)_repeat(7,minmax(1.9rem,2.5rem))] items-end gap-1">
+      <div className="mb-3 grid grid-cols-[minmax(0,1fr)_repeat(7,minmax(1.7rem,2.5rem))] items-end gap-1">
         <div className="flex items-center gap-1">
           <button aria-label="上一周" onClick={() => setStart(value => addMadridDays(value, -7))} className="rounded p-1 text-receipt-ink/45"><ChevronLeft size={14}/></button>
           <button onClick={() => setStart(weekStart(today))} className="text-[9px] text-receipt-ink/50">本周</button>
@@ -82,8 +83,8 @@ export function HabitTrackerView() {
       </div>
 
       <div className="space-y-1.5">
-        {habits.map(habit => <div key={habit.id} className="group grid grid-cols-[minmax(7rem,1fr)_repeat(7,minmax(1.9rem,2.5rem))] items-center gap-1 border-b border-dashed border-receipt-line py-2">
-          <div className="flex min-w-0 items-center gap-1 pr-2"><span className="min-w-0 flex-1 truncate text-xs text-receipt-ink">{habit.name}</span><button aria-label={`修改 ${habit.name}`} onClick={() => void rename(habit)} className="opacity-35 transition sm:opacity-0 sm:group-hover:opacity-35 focus:opacity-50"><Pencil size={10}/></button><button aria-label={`归档 ${habit.name}`} onClick={() => void archive(habit)} className="opacity-35 transition sm:opacity-0 sm:group-hover:opacity-35 focus:opacity-50"><Archive size={10}/></button></div>
+        {habits.map(habit => <div key={habit.id} className="grid grid-cols-[minmax(0,1fr)_repeat(7,minmax(1.7rem,2.5rem))] items-center gap-1 border-b border-dashed border-receipt-line py-2">
+          <div className="flex min-w-0 items-center gap-1 pr-1"><button aria-expanded={activeHabitId === habit.id} onClick={() => setActiveHabitId(current => current === habit.id ? null : habit.id)} className="min-w-0 flex-1 truncate text-left text-xs text-receipt-ink">{habit.name}</button>{activeHabitId === habit.id && <><button aria-label={`修改 ${habit.name}`} onClick={() => void rename(habit)} className="shrink-0 text-receipt-ink/45"><Pencil size={10}/></button><button aria-label={`归档 ${habit.name}`} onClick={() => void archive(habit)} className="shrink-0 text-receipt-ink/45"><Archive size={10}/></button></>}</div>
           {days.map(day => { const checked = habit.completed_dates.includes(day); return <button key={day} disabled={day > today} aria-label={`${habit.name} ${day} ${checked ? '取消打卡' : '打卡'}`} onClick={() => void toggle(habit, day)} className={`mx-auto grid h-7 w-7 place-items-center rounded border transition ${checked ? 'border-receipt-stamp bg-receipt-stamp text-white' : 'border-receipt-ink/20'} disabled:opacity-20`}>{checked && <Check size={13}/>}</button> })}
         </div>)}
         {!habits.length && <p className="py-10 text-center text-xs text-receipt-ink/35">写下第一个想慢慢养成的习惯</p>}

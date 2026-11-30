@@ -32,8 +32,12 @@ export function prepareChatMessage(message: ChatMessage): PreparedChatMessage {
   const cached = cache.get(message)
   if (cached) return cached
   const isUser = message.role === 'user'
+  const legacyBlocks: ContentBlock[] = [
+    ...(message.tool_calls || []).map(call => ({ type: 'tool_call' as const, name: call.name, input: call.input, result: call.result })),
+    ...(message.content.trim() ? [{ type: 'text' as const, content: message.content }] : []),
+  ]
   const baseDisplayBlocks: ContentBlock[] | undefined = !isUser
-    ? (message.content_blocks?.length ? message.content_blocks : (message.content.trim() ? [{ type: 'text', content: message.content }] : undefined))
+    ? (message.content_blocks?.length ? message.content_blocks : (legacyBlocks.length ? legacyBlocks : undefined))
     : undefined
   const displayContentBlocks = baseDisplayBlocks
     ? presentAssistantBlocks(baseDisplayBlocks, {

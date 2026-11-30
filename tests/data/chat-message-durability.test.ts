@@ -64,3 +64,20 @@ test('a local message deletion survives a newer remote snapshot', async () => {
     useChatStore.setState(original)
   }
 })
+
+test('two devices append only one reply for the same user turn', async () => {
+  const sync = await import('../../src/server/chat-sync')
+  const { assistantReplyId } = await import('../../src/features/chat/sessions/messages')
+  const sessionId = 'two-device-reply'
+  const turnId = 'user-turn-1'
+  sync.upsertSyncSessionMessage(sessionId, { id: turnId, role: 'user', route: 'claude-code', content: 'hello', timestamp: 10 }, { title: 'fixture' })
+
+  const first = sync.upsertSyncSessionMessage(sessionId, { id: assistantReplyId(turnId), role: 'assistant', route: 'claude-code', content: 'same reply', timestamp: 20 })
+  const second = sync.upsertSyncSessionMessage(sessionId, { id: assistantReplyId(turnId), role: 'assistant', route: 'claude-code', content: 'same reply', timestamp: 21 })
+  const replies = sync.loadSyncSessions([sessionId])[0].messages.filter((message: any) => message.role === 'assistant')
+
+  assert.equal(first.appended, true)
+  assert.equal(second.appended, false)
+  assert.equal(replies.length, 1)
+  assert.equal(replies[0].id, 'reply:user-turn-1')
+})

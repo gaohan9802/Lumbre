@@ -26,3 +26,15 @@ test('prepared replies and wake messages keep their natural paragraphs whole', (
   const wake = prepareChatMessage({ id: 'wake', role: 'assistant', content: '第一行\n\n第二行', timestamp: 1, _wake: true } as ChatMessage & { _wake: true })
   assert.deepEqual(wake.displayContentBlocks?.map(block => block.content), ['第一行\n\n第二行'])
 })
+
+test('legacy wake tool calls regain their expandable details', () => {
+  const wake = prepareChatMessage({
+    id: 'wake-tool', role: 'assistant', content: '我帮你看过了。', timestamp: 1, _wake: true,
+    tool_calls: [{ name: 'read_diary', input: { date: '2026-11-30' }, result: '{"entries":1}' }],
+  } as ChatMessage & { _wake: true })
+
+  assert.deepEqual(wake.displayContentBlocks?.map(block => block.type), ['tool_call', 'text'])
+  assert.deepEqual(wake.displayContentBlocks?.[0], {
+    type: 'tool_call', name: 'read_diary', input: { date: '2026-11-30' }, result: '{"entries":1}',
+  })
+})
