@@ -2,6 +2,11 @@ import type { ToolDef } from '../types'
 
 export const LIFE_TOOL_DEFINITIONS = [
   {
+    name: 'read_fridge',
+    description: '查看小火放在「小冰箱」里的当前食材，按水果、蔬菜、肉蛋奶、主食、饮料、调味和其他分类返回。只返回还没有吃掉的食材。',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
     "name": "read_todo",
     "description": "读某一天的待办清单(小票)。不传date=今天。返回每项待办的id、内容、是否完成、由谁写(star=🐆/fire=🦦)、评论。",
     "input_schema": {

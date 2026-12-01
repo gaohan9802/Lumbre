@@ -26,9 +26,9 @@ before(async () => {
 after(() => rmSync(root, { recursive: true, force: true }))
 
 test('all legacy tool contracts have exactly one policy registration', () => {
-  assert.equal(registry.registeredToolCount(), 84)
-  assert.equal(registry.ALL_TOOLS.length, 84)
-  assert.equal(new Set(registry.ALL_TOOLS.map(tool => tool.name)).size, 84)
+  assert.equal(registry.registeredToolCount(), 85)
+  assert.equal(registry.ALL_TOOLS.length, 85)
+  assert.equal(new Set(registry.ALL_TOOLS.map(tool => tool.name)).size, 85)
   for (const removed of ['write_timeline_encouragements', 'read_timeline_encouragements', 'edit_timeline_encouragement', 'delete_timeline_encouragement', 'read_life_timeline', 'get_weather', 'get_location', 'gmail_status', 'send_email', 'read_emails', 'search_emails', 'read_email_detail', 'reply_email', 'list_stickers', 'send_sticker']) {
     assert.equal(registry.ALL_TOOLS.some(tool => tool.name === removed), false, removed)
   }
@@ -36,7 +36,7 @@ test('all legacy tool contracts have exactly one policy registration', () => {
   assert.deepEqual(registry.ALL_TOOLS.slice(0, 6).map(tool => tool.name), ['breath', 'hold', 'grow', 'trace', 'pulse', 'dream'])
   assert.equal(registry.ALL_TOOLS.findIndex(tool => tool.name === 'fetch_json') < registry.ALL_TOOLS.findIndex(tool => tool.name === 'update_period'), true)
   assert.equal(registry.ALL_TOOLS.findIndex(tool => tool.name === 'read_health_summary') < registry.ALL_TOOLS.findIndex(tool => tool.name === 'read_bookmarks'), true)
-  assert.equal(registry.ALL_TOOLS.at(-1)?.name, 'nursery')
+  assert.deepEqual(registry.ALL_TOOLS.slice(-2).map(tool => tool.name), ['nursery', 'read_fridge'])
   assert.equal(registry.ALL_TOOLS.some(tool => tool.name === 'read_opening_message'), false)
 })
 
@@ -98,7 +98,7 @@ test('unattended wake receives every registered tool including CedarToy games', 
 test('work windows receive strictly read-only life tools', async () => {
   const work = contextModule.createToolContext({ source: 'work', actorId: 'work', sessionId: 'work-session' })
   const names = registry.toolsForContext(work).map(tool => tool.name)
-  for (const readable of ['read_diary', 'search_summaries', 'read_summary', 'read_study_notebook', 'read_health_summary']) {
+  for (const readable of ['read_diary', 'search_summaries', 'read_summary', 'read_study_notebook', 'read_health_summary', 'read_fridge']) {
     assert.equal(names.includes(readable), true, readable)
   }
   for (const mutating of ['write_diary', 'update_diary', 'delete_diary', 'trace', 'write_story', 'respond_study_notebook']) {

@@ -16,6 +16,7 @@ import { addMadridDays, madridDateKey, parseMadridDateTime } from '@/lib/madrid-
 import { isCcEffort, isCcModel, type CcEffort } from '@/lib/cc-model'
 import { ccSystemPromptForModel } from '@/lib/cc-system-prompt'
 import { readChatEventStream } from '@/features/chat/api/event-stream'
+import type { ChatMessage } from '@/features/chat/state/types'
 import { appendSyncSessionMessage, loadSyncManifest, loadSyncSessionTails } from './chat-sync'
 import {
   acquireWakeLeaseData,
@@ -32,6 +33,8 @@ import { isApiGenerationBusy } from './chat/generation-activity'
 import { isCcGatewayBusy, readCcStatus, warmCcSession } from './chat/cc-gateway'
 import { runSummaryArchiveMaintenance, summaryArchiveNeedsRun } from './summary-archive'
 import { runWorkSummaryMaintenance, workSummaryNeedsRun } from './work-summary'
+import { linkedFamilyGroups } from './family-group-context'
+import { startFamilyGroupFromStarWake } from './family-group'
 
 const WAKE_LEASE_MS = 8 * 60 * 1000
 const WAKE_REQUEST_TIMEOUT_MS = 2 * 60 * 1000
@@ -112,7 +115,7 @@ export interface WarmCacheSetting {
   observedCcAt: number
   lastAttemptAt: number
   lastSuccessAt: number
-  status: 'idle' | 'warmed' | 'busy' | 'cold' | 'miss' | 'failed' | 'no-session'
+  status: 'idle' | 'warming' | 'warmed' | 'busy' | 'cold' | 'miss' | 'failed' | 'no-session'
   cacheReadTokens?: number
   cacheCreationTokens?: number
   error?: string
@@ -198,7 +201,7 @@ function normalizeClockTime(value: unknown, fallback = '05:30') {
 }
 
 function normalizeWarmCache(raw: any): WarmCacheSetting {
-  const status = ['idle', 'warmed', 'busy', 'cold', 'miss', 'failed', 'no-session'].includes(raw?.status)
+  const status = ['idle', 'warming', 'warmed', 'busy', 'cold', 'miss', 'failed', 'no-session'].includes(raw?.status)
     ? raw.status : 'idle'
   return {
     enabled: !!raw?.enabled,
@@ -675,6 +678,10 @@ async function executeWake(config: WakeConfig, sessionId: string, reason: string
   const lastMsgTime = lastUserMessage?.timestamp ? madridTimeStr(Number(lastUserMessage.timestamp)) : '无记录'
 
   const template = config.customPrompt || DEFAULT_WAKE_PROMPT
+  const familyGroups = linkedFamilyGroups(sessionId)
+  const familyProtocol = familyGroups.length ? `
+[家庭群聊]
+你也可以主动去“${familyGroups[0].title || '我们的家'}”和宝宝说话。若想这样做，用 <family_group>要发进群聊的话</family_group>；这段不会重复出现在私聊。若发完后想挂机等宝宝，用 <family_group wait="true">内容</family_group>。每次唤醒最多发一条群聊消息。` : ''
   const wakePrompt = template
     .replace(/\{time\}/g, timeStr)
     .replace(/\{reason\}/g, reason)
@@ -685,6 +692,7 @@ async function executeWake(config: WakeConfig, sessionId: string, reason: string
 
 [唤醒实时上下文]
 last_msg_time=${lastMsgTime}`
+    + familyProtocol
     + `
 [手机推送协议]
 如果想推送到她的 iOS 主屏幕，用一到八个 <push>短句</push>；每条一两句。可以只推送不写聊天正文。`
@@ -827,10 +835,28 @@ ${JSON.stringify(recentDigests)}`
     }
 
     const rawResponse = String(data.content || '[SILENT]')
+    const familyMatch = rawResponse.match(/<family_group(?:\s+wait=["']true["'])?>([\s\S]*?)<\/family_group>/i)
+    const familyText = familyMatch?.[1]?.trim() || ''
+    const familyWait = !!familyMatch && /<family_group\s+wait=["']true["']>/i.test(familyMatch[0])
     pushMessages = Array.from(rawResponse.matchAll(/<push>([\s\S]*?)<\/push>/gi))
       .map((match) => match[1].trim()).filter(Boolean).slice(0, 8)
-    responseText = rawResponse.replace(/<push>[\s\S]*?<\/push>/gi, '').trim() || '[SILENT]'
+    responseText = rawResponse.replace(/<family_group(?:\s+wait=["']true["'])?>[\s\S]*?<\/family_group>/gi, '').replace(/<push>[\s\S]*?<\/push>/gi, '').trim() || '[SILENT]'
     silent = responseText.trim() === '[SILENT]'
+    if (familyText && familyGroups[0]) {
+      const familyId = `wake-family-${startedAt}`
+      const familyMessage: ChatMessage = {
+        id: familyId, role: 'assistant', speaker: 'star', familyTurnId: familyId,
+        route: generationRoute, content: familyText, timestamp: Date.now(), thinking: data.thinking,
+        input_tokens: Number(data.input_tokens) || undefined, output_tokens: Number(data.output_tokens) || undefined,
+        cache_read_tokens: Number(data.cache_read_tokens) || undefined, cache_creation_tokens: Number(data.cache_creation_tokens) || undefined,
+        ...(generationRoute === 'claude-code' && silent ? {
+          ccAttemptId: data.attempt_id, ccSessionFingerprint: data.session_fingerprint,
+          ccSessionMode: data.session_mode, ccSessionReason: data.session_reason,
+        } : {}),
+      }
+      appendSyncSessionMessage(familyGroups[0].id, familyMessage)
+      startFamilyGroupFromStarWake(familyGroups[0].id, familyMessage, familyWait)
+    }
     if (config.pushEnabled && pushMessages.length) {
       const pushResult = await sendPushMessages(pushMessages)
       deliveredPushes = pushMessages
@@ -1010,6 +1036,7 @@ async function warmCacheTick(config: WakeConfig, now: number) {
     wakeInFlight = true
     const startedAt = Date.now()
     try {
+      mutateWakeConfig(fresh => { if (fresh.warmCaches[sessionId]) fresh.warmCaches[sessionId].status = 'warming' })
       const result: any = await warmCcSession(sessionId, model)
       const read = Math.max(0, Number(result?.usage?.cache_read_input_tokens) || 0)
       const created = Math.max(0, Number(result?.usage?.cache_creation_input_tokens) || 0)
@@ -1031,6 +1058,14 @@ async function warmCacheTick(config: WakeConfig, now: number) {
         silent: true, sessionWrite: 'silent', error: warmed ? undefined : (result?.error?.message || result?.error),
         outputTokens: Number(result?.usage?.output_tokens) || 0, responseKind: warmed ? 'silent' : 'error', sessionId,
       } satisfies WakeLog)
+    } catch (error: any) {
+      mutateWakeConfig(fresh => {
+        const current = fresh.warmCaches[sessionId]
+        if (!current) return
+        current.lastAttemptAt = Date.now()
+        current.status = 'failed'
+        current.error = error?.message || '暖缓存失败'
+      })
     } finally {
       wakeInFlight = false
       releaseWakeLease(lease)

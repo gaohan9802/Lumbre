@@ -4,6 +4,7 @@ import { executeTool } from '@/server/agent/executor'
 import { localizeToolTimes, toolResultContent, toolResultForHistory } from '@/server/agent/results'
 import { toolsForContext } from '@/server/agent/registry'
 import { isTrustedCcToolBridgeRequest } from '@/server/chat/cc-tool-bridge-auth'
+import { familyGroup } from '@/server/family-group-context'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
@@ -37,7 +38,8 @@ export async function GET(request: NextRequest) {
   if (!authorized(request)) return response({ error: 'unauthorized' }, 401)
   const sessionId = request.nextUrl.searchParams.get('session_id')
   if (!validSessionId(sessionId)) return response({ error: 'invalid_session_id' }, 400)
-  const tools = toolsForContext(context(sessionId, request.nextUrl.searchParams.get('source'))).map(tool => ({
+  const baby = !!familyGroup(sessionId)
+  const tools = toolsForContext(context(sessionId, request.nextUrl.searchParams.get('source'))).filter(tool => !baby || tool.name === 'view_foto').map(tool => ({
     name: tool.name,
     description: tool.description,
     inputSchema: tool.input_schema,
@@ -55,6 +57,7 @@ export async function POST(request: NextRequest) {
     if (typeof body?.name !== 'string' || !/^[A-Za-z0-9_:-]{1,120}$/.test(body.name)) {
       return response({ error: 'invalid_tool_name' }, 400)
     }
+    if (familyGroup(body.session_id) && body.name !== 'view_foto') return response({ error: 'baby_tool_denied' }, 403)
     const input = body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {}
     if (Buffer.byteLength(JSON.stringify(input)) > MAX_INPUT_BYTES) return response({ error: 'request_too_large' }, 413)
 

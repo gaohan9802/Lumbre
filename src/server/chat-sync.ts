@@ -5,6 +5,7 @@ import { mergeCcContextState, mergeChatWindowConfig } from '@/lib/chat-window-co
 import { mergeChatWindowRole, normalizeChatWindowRole, type ChatWindowRole } from '@/lib/chat-window-role'
 import { mergeChatMessages, mergeMessageTombstones, messageDeletedAt, normalizeMessageTombstones } from '@/lib/chat-message-sync'
 import { lastUserMessageAt } from '@/lib/chat-activity'
+import { mergeFamilyGroup, normalizeFamilyGroup } from '@/lib/family-group'
 /**
  * Durable incremental chat storage.
  *
@@ -42,6 +43,7 @@ import {
 
 export interface SessionManifestItem {
   id: string
+  familyGroup?: ReturnType<typeof normalizeFamilyGroup>
   windowRole?: ChatWindowRole
   windowRoleUpdatedAt?: number
   updatedAt: number
@@ -94,6 +96,7 @@ function normalizeManifest(raw: any): SyncManifest {
           windowConfigUpdatedAt: Math.max(0, Number(s.windowConfigUpdatedAt) || 0),
           ccContextStateUpdatedAt: Math.max(0, Number(s.ccContextStateUpdatedAt) || 0),
           id: String(s.id),
+          familyGroup: normalizeFamilyGroup(s.familyGroup),
           updatedAt: Number(s.updatedAt) || 0,
           messageCount: Number(s.messageCount) || 0,
           title: typeof s.title === 'string' ? s.title : undefined,
@@ -204,6 +207,7 @@ function pickSession(a: any, b: any) {
   const windowConfig = mergeChatWindowConfig(a, b)
   const ccContextState = mergeCcContextState(a, b)
   const windowRole = mergeChatWindowRole(a, b)
+  const familyGroup = mergeFamilyGroup(a, b)
   if ((merged.conversationMode || 'long') === mode.conversationMode &&
       (merged.conversationModeUpdatedAt || 0) === mode.conversationModeUpdatedAt &&
       (merged.generationRoute || 'api') === route.generationRoute &&
@@ -216,8 +220,9 @@ function pickSession(a: any, b: any) {
       (merged.ccContextStateUpdatedAt || 0) === ccContextState.ccContextStateUpdatedAt &&
       merged.windowRole === windowRole.windowRole &&
       (merged.windowRoleUpdatedAt || 0) === windowRole.windowRoleUpdatedAt &&
+      JSON.stringify(merged.familyGroup) === JSON.stringify(familyGroup) &&
       !messageLayerChanged) return merged
-  return { ...merged, ...mode, ...route, ...ccModel, ...windowConfig, ...ccContextState, ...windowRole, updatedAt: Math.max(Number(a.updatedAt) || 0, Number(b.updatedAt) || 0) + 1 }
+  return { ...merged, ...mode, ...route, ...ccModel, ...windowConfig, ...ccContextState, ...windowRole, familyGroup, updatedAt: Math.max(Number(a.updatedAt) || 0, Number(b.updatedAt) || 0) + 1 }
 }
 
 function externalizeSessionImages(session: any): any {
@@ -273,6 +278,7 @@ function sessionManifestItem(session: any, messageCount: number): SessionManifes
     windowConfigUpdatedAt: Math.max(0, Number(session.windowConfigUpdatedAt) || 0),
     ccContextStateUpdatedAt: Math.max(0, Number(session.ccContextStateUpdatedAt) || 0),
     id: session.id,
+    familyGroup: normalizeFamilyGroup(session.familyGroup),
     updatedAt: Number(session.updatedAt) || 0,
     messageCount,
     title: session.title,
@@ -582,6 +588,7 @@ export function upsertSyncSessionMessage(sessionId: string, message: any, meta: 
       summaries: [],
       stageSummaries: [],
       summaryConfig: meta.summaryConfig,
+      familyGroup: normalizeFamilyGroup(meta.familyGroup),
       ...mergeConversationMode(meta, null),
       ...mergeConversationRoute(meta, null),
       ...mergeCcModel(meta, null),
@@ -608,6 +615,7 @@ export function upsertSyncSessionMessage(sessionId: string, message: any, meta: 
       ...mergeChatWindowConfig(base, meta),
       ...mergeCcContextState(base, meta),
       ...mergeChatWindowRole(base, meta),
+      familyGroup: mergeFamilyGroup(base, meta),
       title: meta.title || base.title,
       pinned: meta.pinned !== undefined ? !!meta.pinned : !!base.pinned,
       messages: oldMeta ? undefined : [message],

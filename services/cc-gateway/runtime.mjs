@@ -137,6 +137,11 @@ export class GatewayRuntime {
       return active?.requireResume && active.conversationId === input.conversationId
     })
     if (protectedTurnInFlight) throw new AttemptValidationError('A protected voice turn is still running.')
+    const sameConversationBusy = [...this.queue, ...this.controllers.keys()].some(id => {
+      const active = this.ledger.get(id)
+      return active?.conversationId === input.conversationId && ['queued', 'running'].includes(active.status)
+    })
+    if (sameConversationBusy) throw new AttemptValidationError('conversation_busy')
     const prepared = input.context
       ? this.contextBridge?.prepare(input)
       : { prompt: input.prompt, resumeSessionId: null, sessionPlan: null }

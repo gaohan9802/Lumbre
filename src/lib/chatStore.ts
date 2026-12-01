@@ -58,6 +58,7 @@ interface ChatStore {
   resetSettings: () => void
 
   createSession: () => string
+  createFamilyGroup: (starSessionId?: string) => string
   ensureSession: (id: string, title: string, activate?: boolean) => string
   setActiveSession: (id: string) => void
   setWindowRole: (id: string, role: import('@/lib/chat-window-role').ChatWindowRole) => void

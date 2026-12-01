@@ -34,7 +34,7 @@ let bootstrapped = false
 let pushedSnapshot: Record<string, number> = {}
 let pushedConfigAt = -1
 
-type ManifestItem = { windowRole?: 'chat' | 'work' | 'archived'; windowRoleUpdatedAt?: number; generationRoute?: 'api' | 'claude-code'; generationRouteUpdatedAt?: number; ccModel?: string; ccModelUpdatedAt?: number; conversationMode?: 'long' | 'short'; conversationModeUpdatedAt?: number; windowConfigUpdatedAt?: number; ccContextStateUpdatedAt?: number; id: string; updatedAt: number; messageCount?: number; title?: string; pinned?: boolean; createdAt?: number; lastUserMessageAt?: number }
+type ManifestItem = { familyGroup?: any; windowRole?: 'chat' | 'work' | 'archived'; windowRoleUpdatedAt?: number; generationRoute?: 'api' | 'claude-code'; generationRouteUpdatedAt?: number; ccModel?: string; ccModelUpdatedAt?: number; conversationMode?: 'long' | 'short'; conversationModeUpdatedAt?: number; windowConfigUpdatedAt?: number; ccContextStateUpdatedAt?: number; id: string; updatedAt: number; messageCount?: number; title?: string; pinned?: boolean; createdAt?: number; lastUserMessageAt?: number }
 
 function snapshotFromManifest(items: ManifestItem[] = []) {
   const next: Record<string, number> = {}

@@ -16,6 +16,7 @@ import { ccSystemPromptForModel } from '@/lib/cc-system-prompt'
 import { ccContextLevel } from '@/lib/chat-window-config'
 import { APP_TIME_ZONE } from '@/lib/madrid-time'
 import { WeChatSettingsSection } from './WeChatSettingsSection'
+import { BABY_CC_MODEL, isFamilyGroupSession } from '@/lib/family-group'
 
 const fmtTokens = (value?: number | null) => value == null ? '—' : value >= 1_000_000
   ? `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`
@@ -79,6 +80,7 @@ export function ChatWindowSettings({
   }, [open, session?.id, session?.windowConfigUpdatedAt, session?.generationRouteUpdatedAt, session?.ccModelUpdatedAt, settings])
 
   if (!open || !session) return null
+  const familyGroup = isFamilyGroupSession(session)
   const card = night ? 'border-night-border bg-night-card/70' : 'border-[#a73a32]/15 bg-[#fffaf5]/55'
   const control = night ? 'border-night-border bg-night-card text-night-text' : 'border-[#a73a32]/15 bg-[#fffaf5] text-[#3f2c29]'
   const availableEfforts = ccEffortsForModel(ccModel)
@@ -91,7 +93,7 @@ export function ChatWindowSettings({
     : contextLevel === 85 ? '建议近期压缩'
       : contextLevel === 70 ? '已进入上下文后半程' : ''
   const save = () => {
-    if (independentPrompt && (!prompt.trim() || new TextEncoder().encode(prompt).length > 64_000)) {
+    if ((familyGroup || independentPrompt) && (!prompt.trim() || new TextEncoder().encode(prompt).length > 64_000)) {
       setError('本窗 SP 不能为空，且不能超过 64 KB。')
       return
     }
@@ -101,10 +103,10 @@ export function ChatWindowSettings({
       return
     }
     setWindowRole(session.id, windowRole)
-    setGenerationRoute(session.id, windowRole === 'work' ? 'claude-code' : route)
-    setCcModel(session.id, ccModel)
+    setGenerationRoute(session.id, familyGroup || windowRole === 'work' ? 'claude-code' : route)
+    setCcModel(session.id, familyGroup ? BABY_CC_MODEL : ccModel)
     setWindowConfig(session.id, {
-      systemPrompt: independentPrompt ? prompt : undefined,
+      systemPrompt: familyGroup || independentPrompt ? prompt : undefined,
       apiProfileId: apiProfileId || session.windowConfig?.apiProfileId,
       apiModelId: apiModelId || session.windowConfig?.apiModelId,
       ccEffort: isCcEffort(ccEffort) ? ccEffort : undefined,
@@ -158,19 +160,19 @@ export function ChatWindowSettings({
         <section className="space-y-2">
           <h3 className="px-1 text-[10px] tracking-[.18em] opacity-40">线路与模型</h3>
           <div className={`space-y-3 rounded-2xl border p-4 ${card}`}>
-            <label className="block text-xs">当前线路<select value={windowRole === 'work' ? 'claude-code' : route} disabled={windowRole === 'work'} onChange={event => setRoute(event.target.value as ChatRoute)} className={`mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs outline-none disabled:opacity-55 ${control}`}><option value="api">API</option><option value="claude-code">Claude Code</option></select></label>
+            <label className="block text-xs">当前线路<select value={familyGroup || windowRole === 'work' ? 'claude-code' : route} disabled={familyGroup || windowRole === 'work'} onChange={event => setRoute(event.target.value as ChatRoute)} className={`mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs outline-none disabled:opacity-55 ${control}`}><option value="api">API</option><option value="claude-code">Claude Code</option></select></label>
             {route === 'api' ? <label className="block text-xs">模型<select value={apiChoice} onChange={event => setApiChoice(event.target.value)} className={`mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs outline-none ${control}`}>{choices.map(({ profile, model }) => <option key={`${profile.id}:${model.id}`} value={`${profile.id}\n${model.id}`}>{profile.name} · {model.name || model.id}</option>)}</select></label> : <>
-              <label className="block text-xs">模型<select value={ccModel} onChange={event => { const model = event.target.value as CcModelId; setLocalCcModel(model); setLocalCcEffort(normalizeCcEffortForModel(model, ccEffort) || ccEffortsForModel(model)[0] || 'high') }} className={`mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs outline-none ${control}`}>{CC_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
+              <label className="block text-xs">模型<select value={familyGroup ? BABY_CC_MODEL : ccModel} disabled={familyGroup} onChange={event => { const model = event.target.value as CcModelId; setLocalCcModel(model); setLocalCcEffort(normalizeCcEffortForModel(model, ccEffort) || ccEffortsForModel(model)[0] || 'high') }} className={`mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs outline-none disabled:opacity-55 ${control}`}>{CC_MODELS.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}</select></label>
               <label className="block text-xs">推理档位<select value={availableEfforts.length ? ccEffort : ''} disabled={!availableEfforts.length} onChange={event => setLocalCcEffort(event.target.value as CcEffort)} className={`mt-1.5 w-full rounded-xl border px-3 py-2.5 text-xs outline-none disabled:opacity-45 ${control}`}>{!availableEfforts.length && <option value="">该模型自动</option>}{CC_EFFORTS.filter(item => availableEfforts.includes(item.id)).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             </>}
           </div>
         </section>
 
         <section className="space-y-2">
-          <h3 className="px-1 text-[10px] tracking-[.18em] opacity-40">本窗 SP</h3>
+          <h3 className="px-1 text-[10px] tracking-[.18em] opacity-40">{familyGroup ? '宝宝的性格' : '本窗 SP'}</h3>
           <div className={`space-y-3 rounded-2xl border p-4 ${card}`}>
-            <button type="button" role="switch" aria-checked={independentPrompt} onClick={() => setIndependentPrompt(value => !value)} className="flex w-full items-center justify-between text-sm"><span>{independentPrompt ? '使用本窗独立 SP' : '跟随默认 SP'}</span><span className={`h-6 w-10 rounded-full p-0.5 ${independentPrompt ? (night ? 'bg-night-muted' : 'bg-[#DBB9B3]') : 'bg-gray-400/40'}`}><span className={`block h-5 w-5 rounded-full bg-white transition-transform ${independentPrompt ? 'translate-x-4' : ''}`}/></span></button>
-            {independentPrompt && <textarea aria-label="本窗独立 SP" value={prompt} onChange={event => setPrompt(event.target.value)} className={`min-h-44 w-full rounded-xl border p-3 text-xs leading-6 outline-none ${control}`} />}
+            {!familyGroup && <button type="button" role="switch" aria-checked={independentPrompt} onClick={() => setIndependentPrompt(value => !value)} className="flex w-full items-center justify-between text-sm"><span>{independentPrompt ? '使用本窗独立 SP' : '跟随默认 SP'}</span><span className={`h-6 w-10 rounded-full p-0.5 ${independentPrompt ? (night ? 'bg-night-muted' : 'bg-[#DBB9B3]') : 'bg-gray-400/40'}`}><span className={`block h-5 w-5 rounded-full bg-white transition-transform ${independentPrompt ? 'translate-x-4' : ''}`}/></span></button>}
+            {(familyGroup || independentPrompt) && <textarea aria-label={familyGroup ? '宝宝的性格' : '本窗独立 SP'} value={prompt} onChange={event => setPrompt(event.target.value)} className={`min-h-44 w-full rounded-xl border p-3 text-xs leading-6 outline-none ${control}`} />}
             <div className="flex items-center justify-between gap-3 text-[10px] opacity-50"><span>修改后，下次 CC 回复会重建本窗 session；聊天记录不会丢。</span><button type="button" onClick={onDefaultPrompt} className="shrink-0 underline underline-offset-2">编辑默认 SP</button></div>
           </div>
         </section>
@@ -186,7 +188,7 @@ export function ChatWindowSettings({
             {compactMessage && <p role="status" className={`mt-3 text-[10px] ${compactMessage.startsWith('已') ? 'opacity-60' : 'text-red-500'}`}>{compactMessage}</p>}
           </div>
         </section>
-        <WeChatSettingsSection session={session} night={night} card={card} control={control} />
+        {!familyGroup && <WeChatSettingsSection session={session} night={night} card={card} control={control} />}
         {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
       </div>
       <footer className="flex justify-end gap-2 border-t border-current/10 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"><button type="button" onClick={onClose} className={`rounded-xl border px-4 py-2.5 text-xs ${control}`}>取消</button><button type="button" onClick={save} className={`rounded-xl px-5 py-2.5 text-xs font-medium ${night ? 'bg-night-muted/25 text-night-muted' : 'bg-[#DBB9B3]/45 text-[#765953]'}`}>保存本窗设置</button></footer>

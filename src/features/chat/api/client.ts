@@ -81,7 +81,7 @@ function jsonInit(method: 'POST' | 'DELETE', body: unknown, signal?: AbortSignal
   }
 }
 
-type SessionMeta = Pick<ChatSession, 'title' | 'pinned' | 'createdAt' | 'summaryConfig' | 'windowRole' | 'windowRoleUpdatedAt' | 'generationRoute' | 'generationRouteUpdatedAt' | 'ccModel' | 'ccModelUpdatedAt' | 'conversationMode' | 'conversationModeUpdatedAt' | 'windowConfig' | 'windowConfigUpdatedAt' | 'ccContextState' | 'ccContextStateUpdatedAt'>
+type SessionMeta = Pick<ChatSession, 'title' | 'pinned' | 'createdAt' | 'summaryConfig' | 'familyGroup' | 'windowRole' | 'windowRoleUpdatedAt' | 'generationRoute' | 'generationRouteUpdatedAt' | 'ccModel' | 'ccModelUpdatedAt' | 'conversationMode' | 'conversationModeUpdatedAt' | 'windowConfig' | 'windowConfigUpdatedAt' | 'ccContextState' | 'ccContextStateUpdatedAt'>
 
 export const chatApi = {
   stream: (body: unknown, signal: AbortSignal) =>
@@ -100,6 +100,13 @@ export const chatApi = {
 
   cancelCcAttempt: (body: { session_id: string; turn_id: string }) =>
     chatApiJson<{ ok: boolean; attempt?: { id: string; status: string } }>('/api/chat/cc-attempt/cancel', jsonInit('POST', body), 8_000),
+
+  familyGroup: {
+    start: (body: { session_id: string; turn_id: string; target: 'everyone' | 'star' | 'baby' }) =>
+      chatApiJson<{ status: string; order?: string[] }>('/api/chat/family-group', jsonInit('POST', body), 15_000),
+    status: (sessionId: string, turnId: string) =>
+      chatApiJson<{ status: string; phase?: string; order?: string[]; error?: string }>(`/api/chat/family-group?session_id=${encodeURIComponent(sessionId)}&turn_id=${encodeURIComponent(turnId)}`, {}, 8_000),
+  },
 
   wechat: {
     status: () => chatApiJson<WeChatStatus>('/api/wechat', {}, 8_000),

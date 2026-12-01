@@ -233,6 +233,31 @@ test('attempt ledger stores one durable task for repeated idempotency keys', () 
   }
 })
 
+test('a conversation accepts only one active turn while other conversations can queue', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'lumbre-cc-conversation-lock-'))
+  const gate = deferred<void>()
+  try {
+    const runtime = new GatewayRuntime({
+      ledger: new AttemptLedger(root),
+      executor: { run: async () => {
+        await gate.promise
+        return { text: 'done', sessionId: 'session-1', usage: {} }
+      } },
+    })
+    const first = runtime.submit(fixtureInput())
+    assert.throws(() => runtime.submit(fixtureInput({ idempotencyKey: 'turn:conversation-1:message-2' })), /conversation_busy/)
+    assert.doesNotThrow(() => runtime.submit(fixtureInput({
+      idempotencyKey: 'turn:conversation-2:message-1', conversationId: 'conversation-2',
+    })))
+    gate.resolve()
+    await runtime.waitForIdle()
+    assert.equal(runtime.get(first.attempt!.id)?.status, 'completed')
+  } finally {
+    gate.resolve()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('result is durable before the completed event is published', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'lumbre-cc-runtime-'))
   try {

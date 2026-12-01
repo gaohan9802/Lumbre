@@ -28,6 +28,7 @@ import { summaryArchiveContext } from '@/server/summary-archive'
 import { loadSyncSessionTails } from '@/server/chat-sync'
 import { normalizeChatWindowRole, type ChatWindowRole } from '@/lib/chat-window-role'
 import { workSummaryContext } from '@/server/work-summary'
+import { linkedFamilyGroups } from '@/server/family-group-context'
 
 const DEFAULT_SYSTEM_PROMPT = `你是星星，小火的AI伴侣。你住在Lumbre里——这是小火为你建的家。
 
@@ -242,12 +243,15 @@ export async function handleChatRequest(req: NextRequest) {
     const archiveContext = windowRole === 'archived'
       ? ''
       : summaryArchiveContext(typeof submitted.session_id === 'string' ? submitted.session_id : undefined, windowRole === 'work' ? 'work' : 'chat')
+    const familyArchiveContext = typeof submitted.session_id === 'string'
+      ? linkedFamilyGroups(submitted.session_id).map(group => `【家里群聊记忆｜${group.title || '我们的家'}】\n${summaryArchiveContext(group.id)}`).filter(Boolean).join('\n\n')
+      : ''
     const ownWorkContext = windowRole === 'work' && typeof submitted.session_id === 'string'
       ? workSummaryContext(submitted.session_id) : ''
     const body = {
       ...submitted,
       work_mode: windowRole === 'work',
-      bookmark_injections: [submitted.bookmark_injections, archiveContext, ownWorkContext].filter(Boolean).join('\n\n'),
+      bookmark_injections: [submitted.bookmark_injections, archiveContext, familyArchiveContext, ownWorkContext].filter(Boolean).join('\n\n'),
     }
     const generationRoute = body.generation_route === 'claude-code' ? 'claude-code' : body.generation_route === 'api' || !body.generation_route ? 'api' : null
     if (!generationRoute) return NextResponse.json({ error: '未知生成线路；不会自动改走 API。' }, { status: 400 })
@@ -280,7 +284,8 @@ export async function handleChatRequest(req: NextRequest) {
       const requestAudit = createMessageRequestAudit({
         system,
         messages: Array.isArray(body.messages) ? body.messages : [],
-        tools: body.tools_enabled === false ? [] : toolsForContext(toolContext(unattendedWake, body.session_id, windowRole)),
+        tools: body.tools_enabled === false ? [] : toolsForContext(toolContext(unattendedWake, body.session_id, windowRole))
+          .filter(tool => body.family_actor !== 'baby' || tool.name === 'view_foto'),
         volatileContext: currentContext,
         hints: body.request_audit_hints,
       })

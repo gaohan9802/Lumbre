@@ -148,6 +148,13 @@ export const habits = {
   act: (action: string, data: Record<string, unknown> = {}) => post('/api/habits', { action, ...data }),
 }
 
+export const fridge = {
+  list: () => get('/api/fridge'),
+  add: (name: string, category: string) => post('/api/fridge', { action: 'add', name, category }),
+  toggle: (id: string) => post('/api/fridge', { action: 'toggle', id }),
+  clearConsumed: () => post('/api/fridge', { action: 'clear_consumed' }),
+}
+
 
 
 

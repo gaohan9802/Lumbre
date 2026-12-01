@@ -45,6 +45,7 @@ export const TOOL_DISPLAY_LABELS: Record<string, string> = {
   write_travel_journal: '续写了旅行日记',
   draw_picture: '在小画室画画',
   read_todo: '检查了水獭待办',
+  read_fridge: '打开小冰箱看了看',
   add_todo: '加了一项待办',
   edit_todo: '修改了待办',
   remove_todo: '删除了待办',

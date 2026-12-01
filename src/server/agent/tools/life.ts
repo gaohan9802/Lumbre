@@ -2,6 +2,7 @@ import type { ToolPolicySpec } from '../types'
 import { ALL_SAFE_SOURCES } from './shared'
 
 export const LIFE_TOOL_POLICIES: ToolPolicySpec[] = [
+  { name: 'read_fridge', domain: 'fridge', level: 'green', allowedSources: ALL_SAFE_SOURCES },
   { name: 'read_todo', domain: 'todo', level: 'green', allowedSources: ALL_SAFE_SOURCES },
   { name: 'add_todo', domain: 'todo', level: 'yellow', allowedSources: ALL_SAFE_SOURCES },
   { name: 'edit_todo', domain: 'todo', level: 'yellow', allowedSources: ALL_SAFE_SOURCES },

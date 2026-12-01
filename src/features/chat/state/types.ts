@@ -4,6 +4,7 @@ import type { CcEffort } from '@/lib/cc-model'
 import type { SharedCard } from '@/lib/share'
 import type { MessageRequestAudit } from '@/lib/chat-receipt'
 import type { ChatWindowRole } from '@/lib/chat-window-role'
+import type { FamilyActor, FamilyGroupConfig, FamilyRecipient } from '@/lib/family-group'
 
 export interface ContentBlock {
   type: 'thinking' | 'text' | 'tool_call'
@@ -63,6 +64,10 @@ export interface ChatAttachment {
 export interface ChatMessage extends MessageVersion {
   id: string
   role: 'user' | 'assistant'
+  speaker?: 'fire' | FamilyActor
+  familyTurnId?: string
+  familyRecipient?: FamilyRecipient
+  familyFollowup?: number
   transport?: 'wechat' | 'stackchan'
   transportBatchId?: string
   transportExternalId?: string
@@ -156,6 +161,7 @@ export interface CcContextState {
 }
 
 export interface ChatSession {
+  familyGroup?: FamilyGroupConfig
   windowRole?: ChatWindowRole
   windowRoleUpdatedAt?: number
   generationRoute?: ChatRoute

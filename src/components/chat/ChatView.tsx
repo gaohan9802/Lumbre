@@ -7,7 +7,7 @@ import { useApp } from '@/lib/store'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Send, ChevronDown, ChevronLeft, ChevronRight, Menu, Moon, Sun, MoreHorizontal,
-  Plus, Pin, Trash2, Pencil, X, Copy, Check, RotateCcw, ImagePlus, Paperclip, Square, Dices, ListTodo, CalendarCheck2, Heart, Radio, Flame, MapPin,
+  Plus, Pin, Trash2, Pencil, X, Copy, Check, RotateCcw, ImagePlus, Paperclip, Square, Dices, ListTodo, CalendarCheck2, Heart, Radio, Flame, MapPin, Users, Refrigerator,
 } from 'lucide-react'
 import {
   useChatStore, ChatMessage, MessageVersion, ContentBlock, snapshotOfMessage,
@@ -52,8 +52,10 @@ import { measureReceiptText } from '@/lib/chat-receipt'
 import { IntimacyWheelModal } from './IntimacyWheelModal'
 import { TodoView } from '@/components/todo/TodoView'
 import { HabitTrackerView } from '@/components/habits/HabitTrackerView'
+import { FridgeView } from '@/components/fridge/FridgeView'
 import { useWeather, weatherStickerPath } from '@/lib/useWeather'
 import dynamic from 'next/dynamic'
+import { isFamilyGroupSession, type FamilyRecipient } from '@/lib/family-group'
 
 const GuestbookView = dynamic(() => import('@/components/notes/GuestbookView').then(module => module.GuestbookView), { ssr: false })
 const DiaryView = dynamic(() => import('@/components/diary/DiaryView').then(module => module.DiaryView), { ssr: false })
@@ -91,7 +93,7 @@ interface FavoriteChatContext {
 
 interface WakeWindowConfig {
   wakeSessionIds: string[]
-  warmCaches: Record<string, { enabled: boolean }>
+  warmCaches: Record<string, { enabled: boolean; status?: string; lastAttemptAt?: number; lastSuccessAt?: number; cacheReadTokens?: number; error?: string }>
 }
 
 /* ── helpers ────────────────────────────── */
@@ -194,6 +196,7 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
   const [wheelOpen, setWheelOpen] = useState(false)
   const [todoOpen, setTodoOpen] = useState(false)
   const [habitsOpen, setHabitsOpen] = useState(false)
+  const [fridgeOpen, setFridgeOpen] = useState(false)
   const openTodo = () => {
     setTodoOpen(true)
     void apiRequest('/api/room-unread', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: 'todo' }) }).catch(() => {})
@@ -223,13 +226,15 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
   }, [sessionActionsId])
   const {
     messages, settings,
-    addMessage, updateMessage, createSession, setActiveSession, setSettings,
+    addMessage, updateMessage, createSession, createFamilyGroup, setActiveSession, setSettings,
     renameSession, deleteSession, togglePinSession,
     setGenerationRoute, setCcModel, setWindowConfig, setCcContextState, deleteMessage, addMessageVersion, switchMessageVersion, deleteMessageVersion, continueSession,
   } = useChatStore()
   const enabledModels = getEnabledModels(settings)
   const sessions = getSortedSessions(settings)
   const activeSession = settings.sessions.find((s) => s.id === settings.activeSessionId)
+  const activeFamilyGroup = isFamilyGroupSession(activeSession)
+  const [familyRecipient, setFamilyRecipient] = useState<FamilyRecipient>('everyone')
   const activeRoute = normalizeChatRoute(activeSession?.generationRoute)
   const [ccStatus, setCcStatus] = useState<CcStatus>(EMPTY_CC_STATUS)
   const selectedCcModel = isCcModel(activeSession?.ccModel) ? activeSession.ccModel : undefined
@@ -415,7 +420,17 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
   }, [wakeWindowConfig.wakeSessionIds])
   useEffect(() => { void refreshCcStatus() }, [refreshCcStatus])
   useEffect(() => { void refreshWakeWindows() }, [refreshWakeWindows])
-  useEffect(() => { if (sessionDrawerOpen) void refreshWakeWindows() }, [sessionDrawerOpen, refreshWakeWindows])
+  useEffect(() => {
+    if (!activeFamilyGroup) return
+    const timer = setInterval(() => void refreshWakeWindows(), 10_000)
+    return () => clearInterval(timer)
+  }, [activeFamilyGroup, refreshWakeWindows])
+  useEffect(() => {
+    if (!sessionDrawerOpen) return
+    void refreshWakeWindows()
+    const timer = setInterval(() => void refreshWakeWindows(), 10_000)
+    return () => clearInterval(timer)
+  }, [sessionDrawerOpen, refreshWakeWindows])
   useEffect(() => { if (modelPickerOpen) void refreshCcStatus() }, [modelPickerOpen, refreshCcStatus])
   useEffect(() => { setContextWarning(current => current?.sessionId === activeSession?.id ? current : null) }, [activeSession?.id])
   useEffect(() => {
@@ -829,7 +844,7 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
       }
     }
     try {
-      const res = await chatApi.stream({
+      const requestBody = {
         generation_route: route,
         cc_model: route === 'claude-code' ? selectedCcModel : undefined,
         cc_effort: route === 'claude-code' ? normalizeCcEffortForModel(effectiveCcModel, activeCcEffort) : undefined,
@@ -852,7 +867,18 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
         api_profile: route === 'api' && profile ? {
           profileId: profile.id, modelId: model,
         } : undefined,
-      }, controller.signal)
+      }
+      let res: Response
+      for (;;) {
+        res = await chatApi.stream(requestBody, controller.signal)
+        if (res.status !== 409) break
+        const busy = await res.text()
+        if (!busy.includes('conversation_busy')) {
+          await onDone({ content: `Error 409: ${busy.slice(0, 200)}`, error: true })
+          return
+        }
+        await new Promise(resolve => setTimeout(resolve, 750))
+      }
       if (!res.ok) {
         const errText = await res.text()
         if (route === 'claude-code' && [502, 503, 504].includes(res.status)) {
@@ -995,6 +1021,7 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
       await chatApi.appendMessage(session.id, message, {
         title: session.title, pinned: session.pinned, createdAt: session.createdAt,
         summaryConfig: session.summaryConfig,
+        familyGroup: session.familyGroup,
         windowRole: session.windowRole,
         windowRoleUpdatedAt: session.windowRoleUpdatedAt,
         generationRoute: session.generationRoute,
@@ -1010,6 +1037,15 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
       })
     }
     void flushChatOutbox().catch(() => {})
+  }, [])
+
+  const pollFamilyFollowups = useCallback(async (sessionId: string, turnId: string) => {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 2_000))
+      const status = await chatApi.familyGroup.status(sessionId, turnId).catch(() => null)
+      await syncChatNow()
+      if (!status || status.status === 'completed' || status.status === 'failed') return
+    }
   }, [])
 
   const sendMessage = async () => {
@@ -1033,9 +1069,10 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
       images: pendingImages.length ? pendingImages : undefined,
       attachments: pendingAttachments.length ? pendingAttachments : undefined,
       sharedCard: pendingShare || undefined,
-      ccGenerationState: activeRoute === 'claude-code' ? 'pending' : undefined,
+      ccGenerationState: activeRoute === 'claude-code' && !activeFamilyGroup ? 'pending' : undefined,
       providerId: activeRoute === 'claude-code' ? 'claude-code' : profile?.id,
       modelId: activeRoute === 'claude-code' ? effectiveCcModel : model,
+      ...(activeFamilyGroup ? { speaker: 'fire' as const, familyTurnId: now.toString(), familyRecipient } : {}),
     }
     stickBottomRef.current = true
     await durableAppend(activeSession, userMsg)
@@ -1048,6 +1085,28 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
     setPendingAttachments([])
     setPendingShare(null)
     setIsLoading(true)
+
+    if (activeFamilyGroup && activeSession) {
+      try {
+        await flushChatOutbox()
+        await chatApi.familyGroup.start({ session_id: activeSession.id, turn_id: userMsg.id, target: familyRecipient })
+        for (let attempt = 0; attempt < 180; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 1_000))
+          const status = await chatApi.familyGroup.status(activeSession.id, userMsg.id)
+          await syncChatNow()
+          if (status.phase === 'base_complete') { void pollFamilyFollowups(activeSession.id, userMsg.id); break }
+          if (status.status === 'completed') break
+          if (status.status === 'failed') throw new Error(status.error || '群聊回复失败')
+        }
+      } catch (error: any) {
+        window.alert(error?.message || '群聊暂时没有接通。')
+      } finally {
+        setIsLoading(false)
+        setStreamText('')
+        setStreamBlocks([])
+      }
+      return
+    }
 
     // Paint and persist the message first; refresh stale GPS before the model
     // request so every reply and wake sees the same server-side snapshot.
@@ -1366,6 +1425,20 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
             >
               <Plus size={10} strokeWidth={1.5}/>
             </button>
+            <button
+              type="button"
+              aria-label="新建三人群聊"
+              title="新建三人群聊"
+              onClick={() => {
+                const id = createFamilyGroup(activeFamilyGroup ? activeSession?.familyGroup.starSessionId : activeSession?.id)
+                void fetch('/api/wake', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ warmCacheSession: { sessionId: id, enabled: true } }) }).then(() => refreshWakeWindows()).catch(() => {})
+                setSessionActionsId(null)
+                if (mobile) setSessionDrawerOpen(false)
+              }}
+              className="chat-theme-icon mt-1 grid h-5 w-5 place-items-center rounded-full opacity-20 transition-opacity hover:opacity-60"
+            >
+              <Users size={10} strokeWidth={1.5}/>
+            </button>
           </div>
           <motion.button
             type="button"
@@ -1419,6 +1492,7 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
                   ) : (
                     <div className={`truncate flex items-center gap-1 ${active ? 'chat-session-title text-base font-bold' : 'chat-session-mono text-[13px] font-bold'}`}>
                       {active && <span aria-hidden="true" className="chat-session-orange-dot h-2 w-2 shrink-0 rounded-full" />}
+                      {isFamilyGroupSession(s) && <Users aria-hidden="true" size={12} className="shrink-0 opacity-55" />}
                       {s.pinned && <Pin size={11} className="chat-theme-accent" />}
                       {s.title}
                     </div>
@@ -1428,6 +1502,9 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
                       <span>{s.messageCount || s.messages.length}</span>
                       {wakeWindowConfig.wakeSessionIds.includes(s.id) && <span title="唤醒" aria-label="唤醒已开启"><Radio aria-hidden="true" size={10} strokeWidth={1.7} /></span>}
                       {wakeWindowConfig.warmCaches[s.id]?.enabled && <span title="保温" aria-label="保温已开启"><Flame aria-hidden="true" size={10} strokeWidth={1.7} /></span>}
+                      {isFamilyGroupSession(s) && wakeWindowConfig.warmCaches[s.id]?.status === 'warming' && <span className="animate-pulse">宝宝正在保温</span>}
+                      {isFamilyGroupSession(s) && wakeWindowConfig.warmCaches[s.id]?.status === 'warmed' && <span>宝宝已温好</span>}
+                      {isFamilyGroupSession(s) && wakeWindowConfig.warmCaches[s.id]?.status === 'busy' && <span>宝宝排队中</span>}
                     </span>
                     <span>{fmtShortDate(lastUserMessageAt(s))}</span>
                   </div>
@@ -1442,7 +1519,7 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
                     <button disabled={isLoading || sendStarting} onClick={() => { continueSession(50, s.id); setSessionActionsId(null); setSessionDrawerOpen(false) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs disabled:opacity-35">{isLoading || sendStarting ? '回复结束后可换窗' : '换窗'}</button>
                     <div className="chat-theme-border my-1 border-t" />
                     <button onClick={() => { setActiveSession(s.id); setWakeDetailSessionId(s.id); setRoomPanel('wake'); setSessionActionsId(null); setSessionDrawerOpen(false) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs">唤醒详情</button>
-                    <button onClick={() => void toggleWindowAutomation('wakeSession', s.id, !wakeWindowConfig.wakeSessionIds.includes(s.id))} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs"><span>自动唤醒</span><span className="opacity-45">{wakeWindowConfig.wakeSessionIds.includes(s.id) ? '开' : '关'}</span></button>
+                    {!isFamilyGroupSession(s) && <button onClick={() => void toggleWindowAutomation('wakeSession', s.id, !wakeWindowConfig.wakeSessionIds.includes(s.id))} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs"><span>自动唤醒</span><span className="opacity-45">{wakeWindowConfig.wakeSessionIds.includes(s.id) ? '开' : '关'}</span></button>}
                     <button disabled={normalizeChatRoute(s.generationRoute) !== 'claude-code'} onClick={() => void toggleWindowAutomation('warmCacheSession', s.id, !wakeWindowConfig.warmCaches[s.id]?.enabled)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs disabled:opacity-30"><span>缓存保温</span><span className="opacity-45">{normalizeChatRoute(s.generationRoute) === 'claude-code' ? wakeWindowConfig.warmCaches[s.id]?.enabled ? '开' : '关' : '仅 CC'}</span></button>
                     <div className="chat-theme-border my-1 border-t" />
                     <button onClick={() => { togglePinSession(s.id); setSessionActionsId(null) }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs"><Pin size={12}/>{s.pinned ? '取消置顶' : '置顶'}</button>
@@ -1539,9 +1616,12 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
               aria-label="回到主页"
               onClick={() => setSidebarOpen(true)}
               whileTap={{ scale: 0.96 }}
-              className="chat-session-title chat-theme-text max-w-[56vw] justify-self-center truncate px-2 py-1 text-sm font-bold"
+              className="chat-session-title chat-theme-text max-w-[56vw] justify-self-center px-2 py-1 text-sm font-bold"
             >
-              {activeSession?.title || 'Chat'}
+              <span className="block truncate">{activeSession?.title || 'Chat'}</span>
+              {activeFamilyGroup && <span className={`chat-session-mono mt-0.5 block text-[8px] font-normal opacity-45 ${wakeWindowConfig.warmCaches[activeSession?.id || '']?.status === 'warming' ? 'animate-pulse' : ''}`}>
+                {wakeWindowConfig.warmCaches[activeSession?.id || '']?.status === 'warming' ? '宝宝正在保温' : wakeWindowConfig.warmCaches[activeSession?.id || '']?.status === 'warmed' ? '宝宝已温好' : wakeWindowConfig.warmCaches[activeSession?.id || '']?.status === 'busy' ? '宝宝排队中' : '宝宝'}
+              </span>}
             </motion.button>
             <button aria-label="打开房间" onClick={() => openChatSettings('menu')} className="chat-theme-icon justify-self-end rounded-full p-2">
               <Moon size={21} strokeWidth={1.45}/>
@@ -1587,7 +1667,9 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
                   </Fragment>
                 )
                 const msg = displayItem.message
-                const isUser = msg.role === 'user'
+                const speaker = msg.speaker || (msg.role === 'user' ? 'fire' : 'star')
+                const isUser = speaker === 'fire'
+                const isBaby = speaker === 'baby'
                 const versions = msg.versions || []
                 const vIdx = msg.versionIndex ?? 0
                 const hasVersions = versions.length > 1
@@ -1599,9 +1681,12 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
                   <div className="w-full" onClick={(event) => { event.stopPropagation(); setMessageActionsId(current => current === msg.id ? null : msg.id) }}>
                     <div className={`mb-2 flex items-center gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}>
                       {!isUser && (
-                        <ChatAvatar src={assistantAvatar} fallback="🐆" label="更换星星头像" disabled={avatarUploading !== null} onClick={() => assistantAvatarInputRef.current?.click()} />
+                        isBaby
+                          ? <ChatAvatar src="" fallback="宝" label="宝宝" disabled onClick={() => {}} />
+                          : <ChatAvatar src={assistantAvatar} fallback="🐆" label="更换星星头像" disabled={avatarUploading !== null} onClick={() => assistantAvatarInputRef.current?.click()} />
                       )}
                       <div className="chat-theme-ui chat-theme-muted flex items-center gap-1 text-[12px]">
+                        {!isUser && activeFamilyGroup && <span>{isBaby ? '宝宝' : '星星'}</span>}
                         <span>{fmtShortDate(msg.timestamp)}</span>
                         {!isUser && thinkingParts.length > 0 && (
                           <button
@@ -1820,7 +1905,7 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
 
                       {/* action buttons */}
                       {messageActionsId === msg.id && <div onClick={event => event.stopPropagation()} className={`flex items-center gap-1 ${isUser ? 'justify-end' : 'justify-start pl-3'} opacity-55 transition-opacity relative`}>
-                        <button onClick={() => handleRetry(msg, false, msg.ccGenerationState === 'pending')} title="重试" className="p-1"><RotateCcw size={12} /></button>
+                        {!activeFamilyGroup && <button onClick={() => handleRetry(msg, false, msg.ccGenerationState === 'pending')} title="重试" className="p-1"><RotateCcw size={12} /></button>}
                         <button onClick={() => handleDeleteMsg(msg.id)} title="删除" className="p-1"><Trash2 size={12} /></button>
                         <button onClick={() => handleCopy(msg.id, msg.content)} title="复制" className="p-1">
                           {copiedId === msg.id ? <Check size={12} /> : <Copy size={12} />}
@@ -1925,17 +2010,25 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
                     <span aria-hidden="true">🐆</span>
                   </motion.button>
                   <button type="button" aria-label="打开 Todo" title="Todo" onClick={openTodo} className="chat-theme-icon grid h-8 w-8 place-items-center rounded-full"><ListTodo size={17}/></button>
+                  <button type="button" aria-label="打开小冰箱" title="小冰箱" onClick={() => setFridgeOpen(true)} className="chat-theme-icon grid h-8 w-8 place-items-center rounded-full"><Refrigerator size={17}/></button>
                   <button type="button" aria-label="打开 Habit Tracker" title="Habit Tracker" onClick={() => setHabitsOpen(true)} className="chat-theme-icon grid h-8 w-8 place-items-center rounded-full"><CalendarCheck2 size={17}/></button>
                   <button type="button" aria-label="打开今天怎么操" title="今天怎么操" onClick={() => setWheelOpen(true)} className="chat-theme-icon grid h-8 w-8 place-items-center rounded-full"><Dices size={17}/></button>
-                  <ChatRouteChip route={activeRoute} detail={activeRoute === 'claude-code' ? (CC_MODELS.find(model => model.id === effectiveCcModel)?.name || effectiveCcModel) : activeApiModel} isNight={n} onClick={() => setModelPickerOpen(true)} />
+                  <ChatRouteChip route={activeRoute} detail={activeRoute === 'claude-code' ? (CC_MODELS.find(model => model.id === effectiveCcModel)?.name || effectiveCcModel) : activeApiModel} isNight={n} onClick={() => { if (!activeFamilyGroup) setModelPickerOpen(true) }} />
+                  {activeFamilyGroup && <button
+                    type="button"
+                    aria-label="选择群聊回复成员"
+                    title="选择谁来回复"
+                    onClick={() => setFamilyRecipient(current => current === 'everyone' ? 'star' : current === 'star' ? 'baby' : 'everyone')}
+                    className="chat-theme-soft rounded-full px-2.5 py-1 text-[10px]"
+                  >{familyRecipient === 'everyone' ? '大家' : familyRecipient === 'star' ? '星星' : '宝宝'}</button>}
                   <span className="flex-1" />
-                  {isLoading ? (
+                  {isLoading && !activeFamilyGroup ? (
                     <button onClick={() => { void handleStopGeneration() }} title="停止生成" className="chat-theme-accent-bg grid h-8 w-8 place-items-center rounded-full text-[#3f2c29]">
                       <Square size={14} fill="currentColor" />
                     </button>
                   ) : (
-                    <button aria-label={sendStarting ? '正在发送消息' : '发送消息'} aria-busy={sendStarting} onClick={handleSend} disabled={sendStarting || (!input.trim() && pendingImages.length === 0 && pendingAttachments.length === 0 && !pendingShare)}
-                      className={`grid h-8 w-8 place-items-center rounded-full transition-all ${!sendStarting && (input.trim() || pendingImages.length || pendingAttachments.length || pendingShare) ? 'chat-theme-accent-bg text-[#3f2c29] hover:opacity-80' : `opacity-30 ${sendStarting ? 'cursor-wait' : 'cursor-not-allowed'}`}`}>
+                    <button aria-label={sendStarting ? '正在发送消息' : '发送消息'} aria-busy={sendStarting} onClick={handleSend} disabled={sendStarting || isLoading || (!input.trim() && pendingImages.length === 0 && pendingAttachments.length === 0 && !pendingShare)}
+                      className={`grid h-8 w-8 place-items-center rounded-full transition-all ${!sendStarting && !isLoading && (input.trim() || pendingImages.length || pendingAttachments.length || pendingShare) ? 'chat-theme-accent-bg text-[#3f2c29] hover:opacity-80' : `opacity-30 ${sendStarting || isLoading ? 'cursor-wait' : 'cursor-not-allowed'}`}`}>
                       <Send size={15} />
                     </button>
                   )}
@@ -2033,6 +2126,17 @@ export function ChatView({ embedded = false, contextInjection = '', inputPlaceho
                 <motion.button type="button" aria-label="关闭 Todo" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setTodoOpen(false)} className="receipt-modal-backdrop fixed inset-0 z-[74]" />
                 <motion.section role="dialog" aria-modal="true" aria-label="Todo" initial={{ opacity: 0, scale: .97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .97 }} className="pointer-events-none fixed inset-0 z-[75] overflow-hidden">
                   <TodoView />
+                </motion.section>
+              </>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {fridgeOpen && (
+              <>
+                <motion.button type="button" aria-label="关闭小冰箱" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setFridgeOpen(false)} className="receipt-modal-backdrop fixed inset-0 z-[74]" />
+                <motion.section role="dialog" aria-modal="true" aria-label="小冰箱" initial={{ opacity: 0, scale: .97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .97 }} className="pointer-events-none fixed inset-0 z-[75] overflow-hidden">
+                  <FridgeView onShared={() => setFridgeOpen(false)} />
                 </motion.section>
               </>
             )}

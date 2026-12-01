@@ -7,6 +7,7 @@ import { normalizeChatWindowRole } from '@/lib/chat-window-role'
 import { loadSyncManifest, loadSyncSessions, loadSyncSessionTails } from './chat-sync'
 import { compactCcSession, createCcArchiveSummary, readCcStatus } from './chat/cc-gateway'
 import { readSummaryArchiveData, updateSummaryArchiveData } from './data/repositories/summary-archive'
+import { isFamilyGroupSession } from '@/lib/family-group'
 
 const DAY_START_HOUR = 5
 const DAILY_TURNS = 100
@@ -77,6 +78,20 @@ const CHECKPOINT_PROMPT = `这是一个只在临时分支中执行的内部归�
 - 按发生顺序写清变化，日常寒暄与重复可以压缩
 - 根据内容密度写约400–1400字，不为凑字数重复
 - 只输出记忆正文，不要标题、列表、JSON、任务说明或对话续写`
+
+const GROUP_ARCHIVE_RULES = `这是小火、星星和宝宝的家庭群聊归档。输入中的每句话都会标明真实说话人。
+- 使用“小火”“星星”“宝宝”的名字，不要用“用户”“助手”，也不要把两位 AI 合并成同一个人
+- 只记录明确发生的事实、话语、动作、情绪、约定和未解决的事情，不推测、不续写
+- 保留三个人彼此如何回应、关系如何变化；日常重复内容可以压缩
+- 工具只记录已经完成的结果，不记录内部协议
+- 亲密或敏感内容按原文事实和尺度保存，不净化、不扩写`
+
+function archivePrompt(session: any, level: 'daily' | 'weekly' | 'monthly' | 'checkpoint') {
+  if (!isFamilyGroupSession(session)) return level === 'daily' ? DAILY_PROMPT : level === 'weekly' ? WEEKLY_PROMPT : level === 'monthly' ? MONTHLY_PROMPT : CHECKPOINT_PROMPT
+  if (level === 'weekly') return `${GROUP_ARCHIVE_RULES}\n\n请把连续七个家日的群聊每日摘要整理成一张阶段摘要。第一行写简短标题，空一行后写正文；不要输出列表或额外说明。`
+  if (level === 'monthly') return `${GROUP_ARCHIVE_RULES}\n\n请把这个自然月的群聊阶段摘要整理成一张完整月摘要。第一行写简短标题，空一行后写正文；不要输出列表或额外说明。`
+  return `${GROUP_ARCHIVE_RULES}\n\n${level === 'checkpoint' ? '请写一份压缩前记忆检查点。' : '请把这个家日的群聊记录整理成一篇共同的每日记忆。'}只输出正文，不要标题、列表、JSON或对话续写。`
+}
 
 interface ArchiveRound {
   id: string
@@ -197,7 +212,7 @@ function messageForSummary(message: ChatMessage) {
 
 function transcript(rounds: ArchiveRound[]) {
   return rounds.flatMap(round => round.messages.map(message =>
-    `[${formatMadrid(message.timestamp)}] ${message.role === 'user' ? '小火' : '星星'}：${messageForSummary(message)}`,
+    `[${formatMadrid(message.timestamp)}] ${message.speaker === 'baby' ? '宝宝' : message.speaker === 'star' || message.role === 'assistant' ? '星星' : '小火'}：${messageForSummary(message)}`,
   )).join('\n\n')
 }
 
@@ -355,7 +370,8 @@ async function generateDaily(day: string, sessionId: string) {
   const sourceIds = chunk.flatMap(round => round.messages.map(message => message.id))
   const sourceDigest = hash(chunk.flatMap(round => round.messages.map(message => [message.id, message.role, message.timestamp, messageForSummary(message)].join('\0'))).join('\n'))
   const source = transcript(chunk)
-  const result = await writeWithCc(`${DAILY_PROMPT}\n\n<archive_source>\n${source}\n</archive_source>`, sessionId)
+  const session = enabledSessions().find(item => item.id === sessionId)
+  const result = await writeWithCc(`${archivePrompt(session, 'daily')}\n\n<archive_source>\n${source}\n</archive_source>`, sessionId)
   const now = Date.now()
   const entry: SummaryArchiveEntry = {
     id: `daily:${sessionId}:${day}:${partIndex + 1}`, sessionId, level: 'daily', periodKey: day,
@@ -382,7 +398,7 @@ export async function checkpointChatSummary(
   ))).slice(-100)
   if (!pending.length) return null
   const model = isCcModel(session.ccModel) ? session.ccModel : undefined
-  const result: any = await write(session.id, `${CHECKPOINT_PROMPT}\n\n<archive_source>\n${transcript(pending)}\n</archive_source>`, model)
+  const result: any = await write(session.id, `${archivePrompt(session, 'checkpoint')}\n\n<archive_source>\n${transcript(pending)}\n</archive_source>`, model)
   if (result?.status !== 'completed' || !String(result.text || '').trim() || result.transcriptRemoved !== true) {
     throw new Error(result?.error?.message || result?.error || 'CC 没有安全完成压缩前摘要')
   }
@@ -492,7 +508,8 @@ async function generateDerived(level: 'weekly' | 'monthly', key: string, start: 
     })
     .sort((a, b) => a.startAt - b.startAt || (a.partIndex || 0) - (b.partIndex || 0))
   if (!sources.length) return markEmpty(level, key, sessionId)
-  const prompt = `${level === 'weekly' ? WEEKLY_PROMPT : MONTHLY_PROMPT}\n\n<archive_source>\n${archiveSources(sources)}\n</archive_source>`
+  const session = enabledSessions().find(item => item.id === sessionId)
+  const prompt = `${archivePrompt(session, level)}\n\n<archive_source>\n${archiveSources(sources)}\n</archive_source>`
   const result = await writeWithCc(prompt, sources.at(-1)?.writer?.conversationId)
   const parsed = parseTitled(result.text)
   if (!parsed.content) throw new Error('CC 没有生成摘要正文')
@@ -648,16 +665,19 @@ export async function regenerateSummaryArchiveEntry(idValue: unknown) {
   let title = current.title
   if (current.level === 'daily') {
     const wanted = new Set(current.sourceIds)
-    const messages = enabledSessions().flatMap(session => session.messages || []).filter((message: any) => wanted.has(message.id)) as ChatMessage[]
+    const sessions = enabledSessions()
+    const session = sessions.find(item => item.id === entrySessionId(current))
+    const messages = sessions.flatMap(item => item.messages || []).filter((message: any) => wanted.has(message.id)) as ChatMessage[]
     const source = messages.sort((a, b) => Number(a.timestamp) - Number(b.timestamp)).map(message =>
-      `[${formatMadrid(message.timestamp)}] ${message.role === 'user' ? '小火' : '星星'}：${messageForSummary(message)}`,
+      `[${formatMadrid(message.timestamp)}] ${message.speaker === 'baby' ? '宝宝' : message.speaker === 'star' || message.role === 'assistant' ? '星星' : '小火'}：${messageForSummary(message)}`,
     ).join('\n\n')
     if (!source) throw new Error('原始对话已不存在，不能重新生成')
-    result = await writeWithCc(`${current.kind === 'checkpoint' ? CHECKPOINT_PROMPT : DAILY_PROMPT}\n\n<archive_source>\n${source}\n</archive_source>`, current.writer?.conversationId)
+    result = await writeWithCc(`${archivePrompt(session, current.kind === 'checkpoint' ? 'checkpoint' : 'daily')}\n\n<archive_source>\n${source}\n</archive_source>`, current.writer?.conversationId)
   } else {
     const sources = readSummaryArchiveData().entries.filter(entry => current.sourceIds.includes(entry.id)).sort((a, b) => a.startAt - b.startAt)
     if (sources.length !== current.sourceIds.length) throw new Error('来源摘要不完整，不能重新生成')
-    result = await writeWithCc(`${current.level === 'weekly' ? WEEKLY_PROMPT : MONTHLY_PROMPT}\n\n<archive_source>\n${archiveSources(sources)}\n</archive_source>`, current.writer?.conversationId)
+    const session = enabledSessions().find(item => item.id === entrySessionId(current))
+    result = await writeWithCc(`${archivePrompt(session, current.level)}\n\n<archive_source>\n${archiveSources(sources)}\n</archive_source>`, current.writer?.conversationId)
     const parsed = parseTitled(result.text)
     title = parsed.title
     result.text = parsed.content

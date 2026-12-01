@@ -25,6 +25,8 @@ function madridTime(d: Date | number = new Date()): string {
   }).format(date)
 }
 import { getTodos, commentTodo, addTodo, editTodo, removeTodo } from './todo-store'
+import { listFridgeItems } from './data/repositories/fridge'
+import { FRIDGE_CATEGORIES } from '@/lib/fridge'
 import { commentMediaEvent, deleteMediaContent, getMediaWork, listMediaLibrary, listMediaTimeline, saveMediaEntry, writeMediaNote } from './media-library-store'
 import { deleteCoreadAnnotation, readCoread, updateCoreadProgress, writeCoreadAnnotation } from './coread-store'
 import { deleteGuestbookMessage, readGuestbook, writeGuestbookMessage } from './guestbook-store'
@@ -35,6 +37,7 @@ import { addSharedBookmark, editSharedBookmark, listSharedBookmarks } from './bo
 import { executeSafeFetch, executeWebSearch } from './agent/tools/web-fetch'
 import type { ToolCallContext } from './agent/context'
 import { loadSyncSessionTails } from './chat-sync'
+import { linkedFamilyGroups } from './family-group-context'
 import { chatImageDataUrl } from './data/repositories/chat-assets'
 import { appendPoemLine, createPoem, deletePoem, deletePoemLine, editPoemLine, getPoem, listPoems, updatePoem } from './poem-store'
 import { addWheelOption, deleteWheelOption, editWheelOption, readWheel, spinWheel } from './intimacy-wheel-store'
@@ -66,6 +69,7 @@ function chatPhoto(input: Record<string, any>, context?: ToolCallContext): { pho
   if (!context?.sessionId || typeof input.message_id !== 'string') return { photo: null, ref: null, index: 0 }
   const session = loadSyncSessionTails([context.sessionId], 200)[0]
   const message = session?.messages?.find((item: any) => item?.id === input.message_id)
+    || linkedFamilyGroups(context.sessionId).flatMap(group => group.messages || []).find((item: any) => item?.id === input.message_id)
   const index = Number.isInteger(input.image_index) ? input.image_index : 0
   const ref = index >= 0 && index < 4 && typeof message?.images?.[index] === 'string' ? message.images[index] : null
   const storedId = ref ? /^\/api\/photos\/raw\/([A-Za-z0-9_-]{1,128})$/.exec(ref)?.[1] : null
@@ -429,6 +433,17 @@ export async function executeRegisteredToolHandler(
             carried: !!it.carried,
             comments: (it.comments || []).map((c: any) => ({ author: c.author, content: c.content, time: c.time })),
           })),
+        })
+      }
+      case 'read_fridge': {
+        const items = listFridgeItems(false)
+        return JSON.stringify({
+          total: items.length,
+          categories: FRIDGE_CATEGORIES.map(category => ({
+            category: category.id,
+            label: category.label,
+            items: items.filter(item => item.category === category.id).map(item => item.name),
+          })).filter(category => category.items.length),
         })
       }
       case 'add_todo': {

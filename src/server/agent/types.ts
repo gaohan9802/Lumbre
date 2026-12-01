@@ -8,6 +8,7 @@ export type ToolDomain =
   | 'notes'
   | 'photos'
   | 'todo'
+  | 'fridge'
   | 'wake'
   | 'context'
   | 'period'

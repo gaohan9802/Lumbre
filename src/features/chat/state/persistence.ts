@@ -1,8 +1,8 @@
 import type { ChatSettings } from './types'
 
 export const CHAT_STORAGE_KEY = 'starfire-chat'
-export const CHAT_STORAGE_VERSION = 11
-export const CHAT_MIGRATION_BACKUP_KEY = 'starfire-chat-migration-backup-v11'
+export const CHAT_STORAGE_VERSION = 12
+export const CHAT_MIGRATION_BACKUP_KEY = 'starfire-chat-migration-backup-v12'
 
 export const stripBase64Images = (value: string): string =>
   value

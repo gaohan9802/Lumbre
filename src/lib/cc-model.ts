@@ -11,6 +11,7 @@ export const CC_MODELS = [
   { id: 'claude-sonnet-5', name: 'Sonnet 5' },
   { id: 'claude-sonnet-4-6', name: 'Sonnet 4.6' },
   { id: 'claude-sonnet-4-5-20250929', name: 'Sonnet 4.5' },
+  { id: 'claude-haiku-5-5', name: 'Haiku 5.5' },
   { id: 'claude-haiku-4-5-20251001', name: 'Haiku 4.5' },
 ] as const
 

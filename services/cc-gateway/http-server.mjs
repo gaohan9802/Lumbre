@@ -194,7 +194,7 @@ export function createGatewayServer({ runtime, secret, claudeCodeVersion, heartb
 
       return json(response, 404, { error: 'not_found' })
     } catch (error) {
-      if (error instanceof AttemptValidationError || error instanceof ContextBridgeValidationError) return json(response, 400, { error: error.message })
+      if (error instanceof AttemptValidationError || error instanceof ContextBridgeValidationError) return json(response, error.message === 'conversation_busy' ? 409 : 400, { error: error.message })
       return json(response, 500, { error: 'internal_error' })
     }
   })

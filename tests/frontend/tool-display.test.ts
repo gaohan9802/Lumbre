@@ -29,6 +29,7 @@ test('every Lumbre tool has one fixed display label with a safe fallback', () =>
   assert.equal(toolDisplayLabel('cedar_account'), '整理了游戏存档')
   assert.equal(toolDisplayLabel('nursery'), '去看了看孩子')
   assert.equal(toolDisplayLabel('read_study_notebook'), '翻看了小书桌')
+  assert.equal(toolDisplayLabel('read_fridge'), '打开小冰箱看了看')
   assert.equal(toolDisplayLabel('respond_study_notebook'), '在小书桌添了一笔')
   setToolDisplayLabelOverrides({ read_guestbook: '查看了自定义告状簿名' })
   assert.equal(toolDisplayLabel('read_guestbook'), '查看了自定义告状簿名')

@@ -3,6 +3,7 @@ import { addToolResultsToAudit, type MessageRequestAudit } from '@/lib/chat-rece
 import { chatMessageContentForModel } from '@/lib/chat-message-sync'
 import { loadSyncSessionTails } from '@/server/chat-sync'
 import { isCcEffort, isCcModel, normalizeCcEffortForModel } from '@/lib/cc-model'
+import { canonicalFamilyMessages } from '@/server/family-group-context'
 
 type FetchLike = typeof fetch
 
@@ -119,6 +120,17 @@ function validateTurn(sessionId: unknown, turnId: unknown) {
 
 function canonicalContextMessages(body: any, sessionId: string, turnId: string) {
   const submitted = Array.isArray(body.messages) ? body.messages : []
+  let family = null
+  try {
+    family = canonicalFamilyMessages({
+      conversationId: sessionId,
+      groupId: typeof body.family_group_id === 'string' ? body.family_group_id : undefined,
+      actor: body.family_actor === 'star' || body.family_actor === 'baby' ? body.family_actor : undefined,
+      submitted,
+      turnId,
+    })
+  } catch { /* an unavailable chat store must not turn a valid CC request into 502 */ }
+  if (family) return family
   let durable: any
   try { durable = loadSyncSessionTails([sessionId], Math.max(20, submitted.length))[0] } catch { return submitted }
   const storedById = new Map((durable?.messages || []).map((message: any) => [message.id, message]))
@@ -175,6 +187,9 @@ async function submitAttempt(config: CcGatewayConfig, body: any, system: string,
     }),
   }, fetchImpl)
   const data = await safeJson(response)
+  if (response.status === 409 && data?.error === 'conversation_busy') {
+    throw Object.assign(new Error('conversation_busy'), { code: 'conversation_busy' })
+  }
   if (!response.ok || !data?.attempt?.id) throw new Error(data?.error || `CC 网关拒绝了任务 (${response.status})`)
   return data.attempt as CcAttempt
 }
@@ -258,6 +273,7 @@ export async function createCcChatResponse({
     }
     submitted = await submitAttempt(config, body, system, volatileContext, model, effort, fetchImpl)
   } catch (error: any) {
+    if (error?.code === 'conversation_busy') return Response.json({ error: 'conversation_busy' }, { status: 409 })
     return Response.json({ error: error?.message || 'CC 网关连接失败；不会自动改走 API。' }, { status: 502 })
   }
 

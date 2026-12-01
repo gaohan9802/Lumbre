@@ -41,7 +41,7 @@ test('internal bridge exposes only registered Lumbre chat tools behind its own s
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('cache-control'), 'no-store')
   const body = await response.json()
-  assert.equal(body.tools.length, 84)
+  assert.equal(body.tools.length, 85)
   assert.equal(body.tools.some((tool: any) => tool.name === 'read_study_notebook'), true)
   assert.equal(body.tools.some((tool: any) => tool.name === 'respond_study_notebook'), true)
   const studyWriter = body.tools.find((tool: any) => tool.name === 'respond_study_notebook')

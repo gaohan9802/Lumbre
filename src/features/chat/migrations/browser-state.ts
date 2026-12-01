@@ -6,6 +6,7 @@ import { withoutOpus55ThinkingInstructions } from '@/lib/cc-system-prompt'
 import { mergeChatMessages, normalizeChatAttachments, normalizeMessageTombstones } from '@/lib/chat-message-sync'
 import { normalizeChatWindowRole } from '@/lib/chat-window-role'
 import { lastUserMessageAt } from '@/lib/chat-activity'
+import { normalizeFamilyGroup } from '@/lib/family-group'
 import { DEFAULT_ANTHROPIC_BASE, DEFAULT_APPEARANCE, DEFAULT_OPENAI_BASE, DEFAULT_SETTINGS, makeChatId } from '@/features/chat/state/defaults'
 import type {
   ApiProfile, ApiProvider, BubbleLayout, ChatMessage, ChatSettings, ChatSummary, ContentBlock,
@@ -182,6 +183,7 @@ export function normalizeSettings(settings: any): ChatSettings {
           : normalizeCcContextState(session.windowConfig)
         return {
         id: session.id || makeId('session'),
+        familyGroup: normalizeFamilyGroup(session.familyGroup),
         windowRole: session.windowRole
           ? normalizeChatWindowRole(session.windowRole)
           : session.id === legacyActiveId ? 'chat' : 'archived',

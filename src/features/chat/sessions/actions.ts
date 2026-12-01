@@ -9,6 +9,7 @@ import { mergeChatMessages, normalizeMessageTombstones } from '@/lib/chat-messag
 import { normalizeCcContextState, normalizeChatWindowConfig } from '@/lib/chat-window-config'
 import { normalizeChatWindowRole, type ChatWindowRole } from '@/lib/chat-window-role'
 import type { CcContextState, ChatMessage, ChatSession, ChatSettings, ChatWindowConfig, MessageVersion } from '@/features/chat/state/types'
+import { BABY_CC_MODEL, DEFAULT_BABY_SYSTEM_PROMPT, isFamilyGroupSession } from '@/lib/family-group'
 
 type ChatState = { settings: ChatSettings; messages: ChatMessage[] }
 type SetChatState = (updater: (state: ChatState) => Partial<ChatState> | ChatState) => void
@@ -22,6 +23,7 @@ export interface SessionActions {
   setWindowConfig: (id: string, config: ValueOrUpdater<ChatWindowConfig>) => void
   setCcContextState: (id: string, context: ValueOrUpdater<CcContextState>) => void
   createSession: () => string
+  createFamilyGroup: (starSessionId?: string) => string
   ensureSession: (id: string, title: string, activate?: boolean) => string
   setActiveSession: (id: string) => void
   renameSession: (id: string, title: string) => void
@@ -121,6 +123,39 @@ export function createSessionActions(set: SetChatState): SessionActions {
         const settings = normalizeSettings(state.settings)
         const nextSession = { id, title: '新的对话', messages: [], windowRole: 'chat' as const, windowRoleUpdatedAt: now, generationRoute: DEFAULT_CHAT_ROUTE, generationRouteUpdatedAt: 0, pinned: false, createdAt: now, updatedAt: now }
         return { settings: { ...settings, sessions: [nextSession, ...settings.sessions], activeSessionId: id }, messages: [] }
+      })
+      return id
+    },
+
+    createFamilyGroup: (starSessionId) => {
+      const id = makeId('family')
+      const now = Date.now()
+      set(state => {
+        const settings = normalizeSettings(state.settings)
+        const linked = settings.sessions.find(session => session.id === starSessionId && !isFamilyGroupSession(session))
+          || settings.sessions.find(session => session.id === settings.activeSessionId && !isFamilyGroupSession(session))
+          || settings.sessions.find(session => !isFamilyGroupSession(session))
+        if (!linked) return state
+        const group: ChatSession = {
+          id,
+          title: '我们的家',
+          familyGroup: { starSessionId: linked.id, babyName: '宝宝', updatedAt: now },
+          messages: [],
+          windowRole: 'chat',
+          windowRoleUpdatedAt: now,
+          generationRoute: 'claude-code',
+          generationRouteUpdatedAt: now,
+          ccModel: BABY_CC_MODEL,
+          ccModelUpdatedAt: now,
+          windowConfig: { systemPrompt: DEFAULT_BABY_SYSTEM_PROMPT },
+          windowConfigUpdatedAt: now,
+          summaryConfig: { autoEnabled: true, turnSize: 40, injectCount: 3, modeVersion: 2 },
+          pinned: false,
+          createdAt: now,
+          updatedAt: now,
+        }
+        const nextSettings = { ...settings, sessions: [group, ...settings.sessions], activeSessionId: id }
+        return { settings: nextSettings, messages: [] }
       })
       return id
     },
