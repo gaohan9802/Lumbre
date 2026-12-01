@@ -1,15 +1,15 @@
-export const FRIDGE_CATEGORIES = [
-  { id: 'fruit', label: '水果' },
-  { id: 'vegetable', label: '蔬菜' },
-  { id: 'protein', label: '肉蛋奶' },
-  { id: 'staple', label: '主食' },
-  { id: 'drink', label: '饮料' },
-  { id: 'seasoning', label: '调味' },
-  { id: 'other', label: '其他' },
-] as const
+export interface FridgeCategory {
+  id: string
+  name: string
+  created_at: string
+  updated_at: string
+}
 
-export type FridgeCategory = typeof FRIDGE_CATEGORIES[number]['id']
+const LEGACY_CATEGORY_NAMES: Record<string, string> = {
+  fruit: '水果', vegetable: '蔬菜', protein: '肉蛋奶', staple: '主食',
+  drink: '饮料', seasoning: '调味', other: '其他',
+}
 
-export function isFridgeCategory(value: unknown): value is FridgeCategory {
-  return FRIDGE_CATEGORIES.some(category => category.id === value)
+export function legacyFridgeCategoryName(id: string) {
+  return LEGACY_CATEGORY_NAMES[id] || id
 }

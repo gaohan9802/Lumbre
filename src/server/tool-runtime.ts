@@ -25,8 +25,7 @@ function madridTime(d: Date | number = new Date()): string {
   }).format(date)
 }
 import { getTodos, commentTodo, addTodo, editTodo, removeTodo } from './todo-store'
-import { listFridgeItems } from './data/repositories/fridge'
-import { FRIDGE_CATEGORIES } from '@/lib/fridge'
+import { readFridge } from './data/repositories/fridge'
 import { commentMediaEvent, deleteMediaContent, getMediaWork, listMediaLibrary, listMediaTimeline, saveMediaEntry, writeMediaNote } from './media-library-store'
 import { deleteCoreadAnnotation, readCoread, updateCoreadProgress, writeCoreadAnnotation } from './coread-store'
 import { deleteGuestbookMessage, readGuestbook, writeGuestbookMessage } from './guestbook-store'
@@ -436,13 +435,13 @@ export async function executeRegisteredToolHandler(
         })
       }
       case 'read_fridge': {
-        const items = listFridgeItems(false)
+        const fridge = readFridge(false)
         return JSON.stringify({
-          total: items.length,
-          categories: FRIDGE_CATEGORIES.map(category => ({
+          total: fridge.items.length,
+          categories: fridge.categories.map(category => ({
             category: category.id,
-            label: category.label,
-            items: items.filter(item => item.category === category.id).map(item => item.name),
+            label: category.name,
+            items: fridge.items.filter(item => item.category === category.id).map(item => item.name),
           })).filter(category => category.items.length),
         })
       }

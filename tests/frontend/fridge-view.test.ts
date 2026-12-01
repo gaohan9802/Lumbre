@@ -5,9 +5,13 @@ import test from 'node:test'
 const source = readFileSync(new URL('../../src/components/fridge/FridgeView.tsx', import.meta.url), 'utf8')
 const chat = readFileSync(new URL('../../src/components/chat/ChatView.tsx', import.meta.url), 'utf8')
 
-test('small fridge uses receipt groups, checkboxes and one chat share card', () => {
-  assert.match(source, /receipt-ticket/)
-  assert.match(source, /FRIDGE_CATEGORIES\.map/)
+test('small fridge uses custom groups, chat styling, checkboxes and one chat share card', () => {
+  assert.match(source, /chat-theme-surface/)
+  assert.doesNotMatch(source, /receipt-ticket|FRIDGE_CATEGORIES/)
+  assert.match(source, /addCategory/)
+  assert.match(source, /renameCategory/)
+  assert.match(source, /deleteCategory/)
+  assert.match(source, /这里不会替你预设分类/)
   assert.match(source, /aria-label=\{`\$\{item\.consumed \? '恢复' : '吃掉'\}/)
   assert.match(source, /shareToChat\(\{/)
   assert.match(source, /items: active\.map/)

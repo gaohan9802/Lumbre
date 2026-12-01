@@ -150,6 +150,9 @@ export const habits = {
 
 export const fridge = {
   list: () => get('/api/fridge'),
+  addCategory: (name: string) => post('/api/fridge', { action: 'add_category', name }),
+  renameCategory: (id: string, name: string) => post('/api/fridge', { action: 'rename_category', id, name }),
+  deleteCategory: (id: string) => post('/api/fridge', { action: 'delete_category', id }),
   add: (name: string, category: string) => post('/api/fridge', { action: 'add', name, category }),
   toggle: (id: string) => post('/api/fridge', { action: 'toggle', id }),
   clearConsumed: () => post('/api/fridge', { action: 'clear_consumed' }),
