@@ -67,8 +67,11 @@ export function canonicalFamilyMessages(input: {
     if (!message?.id || byId.has(String(message.id))) continue
     byId.set(String(message.id), actor === 'baby' ? familyMessage(message, actor) : privateMessage(message))
   }
+  const current = input.turnId ? byId.get(input.turnId) : undefined
   const messages = Array.from(byId.values())
+    .filter(message => message !== current)
     .sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
-    .slice(-200)
+    .slice(current ? -199 : -200)
+  if (current) messages.push(current)
   return messages.length ? messages : null
 }

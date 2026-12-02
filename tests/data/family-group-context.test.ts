@@ -54,3 +54,13 @@ test('Baby receives only the group and keeps its own assistant anchors', () => {
   assert.equal(messages[1].ccAttemptId, 'attempt-baby')
   assert.equal(messages.some(message => message.id === 'private-fire'), false)
 })
+
+test('Current Star turn stays last when an unattended wake has no timestamp', () => {
+  const messages = context.canonicalFamilyMessages({
+    conversationId: 'star-private',
+    submitted: [{ id: 'wake-turn', role: 'user', content: '醒来看一眼' }],
+    turnId: 'wake-turn',
+  })!
+  assert.equal(messages.at(-1)?.id, 'wake-turn')
+  assert.equal(messages.at(-1)?.role, 'user')
+})
