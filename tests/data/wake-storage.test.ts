@@ -196,6 +196,10 @@ test('the pre-compact diary wake runs before the 05:00 archive and only once per
   assert.deepEqual(due.sessionIds, ['fixture-session'])
   assert.equal(wake.preCompactDiaryDue(isolated, Date.parse('2099-01-02T05:00:00+01:00')), true)
 
+  const backedOff = wake.decideWake({ ...isolated, nextRetryAt: Date.parse('2099-01-02T05:10:00+01:00') }, Date.parse('2099-01-02T05:00:00+01:00'))
+  assert.equal(backedOff.reason, 'failure_backoff')
+  assert.equal(backedOff.should, false)
+
   const completed = wake.updateWakeSettings({
     special: { preCompact: { ...config.special.preCompact, lastRunDay: '2099-01-02' } },
   })

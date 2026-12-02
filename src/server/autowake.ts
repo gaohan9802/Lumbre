@@ -561,6 +561,10 @@ export function decideWake(config: WakeConfig, now = Date.now()): WakeDecision {
     .filter((value): value is WakeAlarm => !!value && value.at <= now)
     .sort((a, b) => a.at - b.at)[0]
   if (dueAlarm) {
+    if ((dueAlarm.kind === 'pre-compact-diary' || dueAlarm.kind === 'post-compact')
+        && (Number(config.nextRetryAt) || 0) > now) {
+      return { should: false, reason: 'failure_backoff', sessionIds: [], activityAt }
+    }
     const sessionIds = dueAlarm.sessionId ? [dueAlarm.sessionId] : config.wakeSessionIds.slice(0, 1)
     if (sessionIds.length) return {
       should: true,
