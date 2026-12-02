@@ -19,11 +19,10 @@ interface FridgeItem {
 export function FridgeView({ onShared }: { onShared?: () => void }) {
   const [categories, setCategories] = useState<FridgeCategory[]>([])
   const [items, setItems] = useState<FridgeItem[]>([])
-  const [activeId, setActiveId] = useState('')
-  const [name, setName] = useState('')
+  const [itemDrafts, setItemDrafts] = useState<Record<string, string>>({})
   const [categoryDraft, setCategoryDraft] = useState('')
   const [creating, setCreating] = useState(false)
-  const [editing, setEditing] = useState(false)
+  const [editingId, setEditingId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -32,57 +31,55 @@ export function FridgeView({ onShared }: { onShared?: () => void }) {
       const next = data.categories || []
       setCategories(next)
       setItems(data.items || [])
-      setActiveId(current => next.some((category: FridgeCategory) => category.id === current) ? current : next[0]?.id || '')
     }).catch(() => setError('小冰箱暂时没有打开'))
   }, [])
 
   const active = useMemo(() => items.filter(item => !item.consumed), [items])
-  const currentCategory = categories.find(category => category.id === activeId)
-  const currentItems = items.filter(item => item.category === activeId)
 
   const createCategory = async () => {
     if (!categoryDraft.trim() || busy) return
     setBusy(true); setError('')
     try {
       const result = await fridgeApi.addCategory(categoryDraft.trim())
-      if (result.category) {
-        setCategories(current => [...current, result.category])
-        setActiveId(result.category.id)
-      }
+      if (result.category) setCategories(current => [...current, result.category])
       setCategoryDraft(''); setCreating(false)
     } catch (reason: any) { setError(reason?.message || '分区没有建成') }
     finally { setBusy(false) }
   }
 
   const renameCategory = async () => {
+    const currentCategory = categories.find(category => category.id === editingId)
     if (!currentCategory || !categoryDraft.trim() || busy) return
     setBusy(true); setError('')
     try {
       const result = await fridgeApi.renameCategory(currentCategory.id, categoryDraft.trim())
       if (result.category) setCategories(current => current.map(category => category.id === result.category.id ? result.category : category))
-      setCategoryDraft(''); setEditing(false)
+      setCategoryDraft(''); setEditingId('')
     } catch (reason: any) { setError(reason?.message || '分区没有改好') }
     finally { setBusy(false) }
   }
 
   const deleteCategory = async () => {
+    const currentCategory = categories.find(category => category.id === editingId)
+    const currentItems = items.filter(item => item.category === editingId)
     if (!currentCategory || currentItems.length || busy) return
     setBusy(true); setError('')
     try {
       await fridgeApi.deleteCategory(currentCategory.id)
-      const next = categories.filter(category => category.id !== currentCategory.id)
-      setCategories(next); setActiveId(next[0]?.id || ''); setEditing(false)
+      setCategories(current => current.filter(category => category.id !== currentCategory.id))
+      setCategoryDraft(''); setEditingId('')
     } catch (reason: any) { setError(reason?.message || '分区没有删掉') }
     finally { setBusy(false) }
   }
 
-  const add = async () => {
-    if (!name.trim() || !activeId || busy) return
+  const add = async (categoryId: string) => {
+    const name = itemDrafts[categoryId] || ''
+    if (!name.trim() || busy) return
     setBusy(true); setError('')
     try {
-      const result = await fridgeApi.add(name.trim(), activeId)
+      const result = await fridgeApi.add(name.trim(), categoryId)
       if (result.item) setItems(current => [...current, result.item])
-      setName('')
+      setItemDrafts(current => ({ ...current, [categoryId]: '' }))
     } catch (reason: any) { setError(reason?.message || '食材没有放进去') }
     finally { setBusy(false) }
   }
@@ -128,9 +125,9 @@ export function FridgeView({ onShared }: { onShared?: () => void }) {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">
-        <div className="flex gap-2 overflow-x-auto py-3 [scrollbar-width:none]">
-          {categories.map(category => <button key={category.id} type="button" onClick={() => { setActiveId(category.id); setEditing(false); setCategoryDraft('') }} className={`shrink-0 rounded-full px-3 py-1.5 text-xs transition ${category.id === activeId ? 'chat-theme-accent-soft chat-theme-accent font-medium' : 'chat-theme-soft opacity-60'}`}>{category.name}</button>)}
-          <button type="button" onClick={() => { setCreating(true); setEditing(false); setCategoryDraft('') }} aria-label="新建冰箱分区" className="chat-theme-icon grid h-7 w-7 shrink-0 place-items-center rounded-full opacity-55"><Plus size={14}/></button>
+        <div className="flex items-center justify-between py-3">
+          <p className="chat-theme-muted text-[10px]">所有分区</p>
+          <button type="button" onClick={() => { setCreating(true); setEditingId(''); setCategoryDraft('') }} aria-label="新建冰箱分区" className="chat-theme-icon flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[10px] opacity-65"><Plus size={13}/>新建分区</button>
         </div>
 
         {creating && <div className="chat-theme-panel chat-theme-border mb-3 flex items-center gap-2 rounded-2xl border p-2">
@@ -144,30 +141,38 @@ export function FridgeView({ onShared }: { onShared?: () => void }) {
           <h3 className="mt-4 font-serif text-lg">先留一格给喜欢的东西</h3>
           <p className="chat-theme-muted mt-2 text-xs leading-5">这里不会替你预设分类，想怎么分都由你。</p>
           <button type="button" onClick={() => setCreating(true)} className="chat-theme-accent-bg mt-5 rounded-full px-4 py-2 text-xs">新建第一个分区</button>
-        </div> : currentCategory && <>
-          <div className="mb-3 flex items-center gap-2 px-1">
-            <div className="min-w-0 flex-1"><h3 className="truncate font-serif text-lg">{currentCategory.name}</h3><p className="chat-theme-muted mt-0.5 text-[9px]">现有 {currentItems.filter(item => !item.consumed).length} · 吃完 {currentItems.filter(item => item.consumed).length}</p></div>
-            <button type="button" onClick={() => { setEditing(value => !value); setCategoryDraft(currentCategory.name) }} aria-label="分区设置" className="chat-theme-icon rounded-full p-2 opacity-45"><MoreHorizontal size={16}/></button>
-          </div>
+        </div> : <div className="space-y-4">
+          {categories.map(category => {
+            const categoryItems = items.filter(item => item.category === category.id)
+            const categoryActive = categoryItems.filter(item => !item.consumed).length
+            const itemDraft = itemDrafts[category.id] || ''
+            const editing = editingId === category.id
+            return <section key={category.id} className="chat-theme-soft rounded-[22px] p-3">
+              <div className="mb-3 flex items-center gap-2 px-1">
+                <div className="min-w-0 flex-1"><h3 className="truncate font-serif text-lg">{category.name}</h3><p className="chat-theme-muted mt-0.5 text-[9px]">现有 {categoryActive} · 吃完 {categoryItems.length - categoryActive}</p></div>
+                <button type="button" onClick={() => { setCreating(false); setEditingId(editing ? '' : category.id); setCategoryDraft(editing ? '' : category.name) }} aria-label={`设置分区 ${category.name}`} className="chat-theme-icon rounded-full p-2 opacity-45"><MoreHorizontal size={16}/></button>
+              </div>
 
-          {editing && <div className="chat-theme-panel chat-theme-border mb-3 rounded-2xl border p-3">
-            <div className="flex items-center gap-2"><Pencil size={13} className="chat-theme-accent"/><input value={categoryDraft} maxLength={24} onChange={event => setCategoryDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !(event.nativeEvent as any).isComposing) void renameCategory() }} className="chat-theme-input min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm outline-none"/><button type="button" disabled={!categoryDraft.trim() || busy} onClick={() => void renameCategory()} className="chat-theme-accent-bg rounded-full px-3 py-2 text-xs disabled:opacity-30">保存</button></div>
-            <div className="mt-2 flex items-center justify-between"><span className="text-[9px] opacity-35">{currentItems.length ? '清空这个分区后才能删除' : '这个分区现在是空的'}</span><button type="button" disabled={!!currentItems.length || busy} onClick={() => void deleteCategory()} className="flex items-center gap-1 rounded-full px-2 py-1.5 text-[10px] text-red-500/70 disabled:opacity-25"><Trash2 size={12}/>删除分区</button></div>
-          </div>}
+              {editing && <div className="chat-theme-panel chat-theme-border mb-3 rounded-2xl border p-3">
+                <div className="flex items-center gap-2"><Pencil size={13} className="chat-theme-accent"/><input value={categoryDraft} maxLength={24} onChange={event => setCategoryDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !(event.nativeEvent as any).isComposing) void renameCategory() }} className="chat-theme-input min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm outline-none"/><button type="button" disabled={!categoryDraft.trim() || busy} onClick={() => void renameCategory()} className="chat-theme-accent-bg rounded-full px-3 py-2 text-xs disabled:opacity-30">保存</button></div>
+                <div className="mt-2 flex items-center justify-between"><span className="text-[9px] opacity-35">{categoryItems.length ? '清空这个分区后才能删除' : '这个分区现在是空的'}</span><button type="button" disabled={!!categoryItems.length || busy} onClick={() => void deleteCategory()} className="flex items-center gap-1 rounded-full px-2 py-1.5 text-[10px] text-red-500/70 disabled:opacity-25"><Trash2 size={12}/>删除分区</button></div>
+              </div>}
 
-          <div className="space-y-2">
-            {currentItems.map(item => <button key={item.id} type="button" disabled={busy} onClick={() => void toggle(item.id)} aria-label={`${item.consumed ? '恢复' : '吃掉'} ${item.name}`} className="chat-theme-panel chat-theme-border flex w-full items-center gap-3 rounded-2xl border px-3 py-3 text-left text-sm transition active:scale-[.99] disabled:opacity-45">
-              <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border ${item.consumed ? 'chat-theme-accent-soft chat-theme-accent chat-theme-border' : 'border-current/15'}`}>{item.consumed && <Check size={12}/>}</span>
-              <span className={`min-w-0 flex-1 truncate ${item.consumed ? 'line-through opacity-35' : ''}`}>{item.name}</span>
-            </button>)}
-            {!currentItems.length && <div className="chat-theme-soft rounded-2xl px-4 py-8 text-center text-xs opacity-45">这一格还是空的</div>}
-          </div>
+              <div className="space-y-2">
+                {categoryItems.map(item => <button key={item.id} type="button" disabled={busy} onClick={() => void toggle(item.id)} aria-label={`${item.consumed ? '恢复' : '吃掉'} ${item.name}`} className="chat-theme-panel chat-theme-border flex w-full items-center gap-3 rounded-2xl border px-3 py-3 text-left text-sm transition active:scale-[.99] disabled:opacity-45">
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border ${item.consumed ? 'chat-theme-accent-soft chat-theme-accent chat-theme-border' : 'border-current/15'}`}>{item.consumed && <Check size={12}/>}</span>
+                  <span className={`min-w-0 flex-1 truncate ${item.consumed ? 'line-through opacity-35' : ''}`}>{item.name}</span>
+                </button>)}
+                {!categoryItems.length && <div className="chat-theme-panel rounded-2xl px-4 py-5 text-center text-xs opacity-35">这一格还是空的</div>}
+              </div>
 
-          <div className="chat-theme-input mt-4 flex items-center rounded-2xl border px-2">
-            <input aria-label="新食材" value={name} maxLength={60} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !(event.nativeEvent as any).isComposing) void add() }} placeholder={`放进“${currentCategory.name}”…`} className="chat-theme-placeholder min-w-0 flex-1 bg-transparent px-2 py-3 text-sm outline-none"/>
-            <button type="button" disabled={busy || !name.trim()} onClick={() => void add()} aria-label="放进冰箱" className="chat-theme-accent grid h-9 w-9 place-items-center rounded-full disabled:opacity-25"><Plus size={16}/></button>
-          </div>
-        </>}
+              <div className="chat-theme-input mt-3 flex items-center rounded-2xl border px-2">
+                <input aria-label={`放进 ${category.name}`} value={itemDraft} maxLength={60} onChange={event => setItemDrafts(current => ({ ...current, [category.id]: event.target.value }))} onKeyDown={event => { if (event.key === 'Enter' && !(event.nativeEvent as any).isComposing) void add(category.id) }} placeholder={`放进“${category.name}”…`} className="chat-theme-placeholder min-w-0 flex-1 bg-transparent px-2 py-3 text-sm outline-none"/>
+                <button type="button" disabled={busy || !itemDraft.trim()} onClick={() => void add(category.id)} aria-label={`放进 ${category.name}`} className="chat-theme-accent grid h-9 w-9 place-items-center rounded-full disabled:opacity-25"><Plus size={16}/></button>
+              </div>
+            </section>
+          })}
+        </div>}
 
         {error && <p role="alert" className="mt-3 text-center text-[10px] text-red-500/75">{error}</p>}
       </div>

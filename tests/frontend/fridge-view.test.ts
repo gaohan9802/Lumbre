@@ -5,9 +5,12 @@ import test from 'node:test'
 const source = readFileSync(new URL('../../src/components/fridge/FridgeView.tsx', import.meta.url), 'utf8')
 const chat = readFileSync(new URL('../../src/components/chat/ChatView.tsx', import.meta.url), 'utf8')
 
-test('small fridge uses custom groups, chat styling, checkboxes and one chat share card', () => {
+test('small fridge uses one vertical page of custom groups, checkboxes and one chat share card', () => {
   assert.match(source, /chat-theme-surface/)
   assert.doesNotMatch(source, /receipt-ticket|FRIDGE_CATEGORIES/)
+  assert.doesNotMatch(source, /overflow-x-auto/)
+  assert.match(source, /categories\.map\(category =>/)
+  assert.match(source, /void add\(category\.id\)/)
   assert.match(source, /addCategory/)
   assert.match(source, /renameCategory/)
   assert.match(source, /deleteCategory/)
