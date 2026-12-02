@@ -26,7 +26,7 @@ export interface StudyNote {
   blocks: StudyBlock[]; comments: StudyComment[]; created_at: string; updated_at: string
 }
 export interface StudyAsset {
-  id: string; kind: 'image' | 'ink'; mime: 'image/jpeg' | 'image/png' | 'image/webp'; caption: string; strokes?: unknown[]; created_at: string
+  id: string; kind: 'image' | 'ink'; mime: 'image/jpeg' | 'image/png' | 'image/webp'; caption: string; strokes?: unknown[]; created_at: string; orphaned_at?: string
 }
 export interface StudyQuickNote { content: string; updated_at: string }
 interface StudyIndex { fields: StudyField[]; sections: StudySection[] }
@@ -41,6 +41,7 @@ const QUICK_NOTE_FILE = resolveDataPath(ROOT, 'quick-note.json')
 const NOTES_DIR = resolveDataPath(ROOT, 'notes')
 const ASSETS_DIR = resolveDataPath(ROOT, 'assets')
 const ACTIVITY_DIR = resolveDataPath(ROOT, 'activity')
+const ASSET_GRACE_MS = 7 * 24 * 60 * 60_000
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const emptyIndex = (): StudyIndex => ({ fields: [], sections: [] })
 const indexOptions = {
@@ -71,6 +72,7 @@ function validAsset(value: unknown): value is StudyAsset {
   const asset = value as Partial<StudyAsset> | null
   return !!asset && typeof asset === 'object' && typeof asset.id === 'string'
     && ['image', 'ink'].includes(String(asset.kind)) && ['image/jpeg', 'image/png', 'image/webp'].includes(String(asset.mime))
+    && (asset.orphaned_at === undefined || typeof asset.orphaned_at === 'string')
 }
 function validActivity(value: unknown): value is StudyActivity[] {
   return Array.isArray(value) && value.every(item => !!item && typeof item === 'object' && typeof item.id === 'string' && typeof item.at === 'string')
@@ -97,6 +99,43 @@ function visibleStudyData(includeArchived = false) {
   return { fields, sections, notes }
 }
 export function getStudyNote(id: unknown): StudyNote { return readJsonFile(noteFile(id), { validate: validNote }) }
+
+export function cleanupUnreferencedStudyAssets(value: Date | number | string = new Date()) {
+  if (!fs.existsSync(ASSETS_DIR)) return { marked: 0, restored: 0, deleted: 0 }
+  const referenced = new Set<string>()
+  try {
+    for (const file of fs.existsSync(NOTES_DIR) ? fs.readdirSync(NOTES_DIR).filter(name => name.endsWith('.json')) : []) {
+      const note = readJsonFile<StudyNote>(resolveDataPath(NOTES_DIR, file), { validate: validNote })
+      for (const block of note.blocks) if ((block.type === 'image' || block.type === 'ink') && typeof block.asset_id === 'string') referenced.add(block.asset_id)
+    }
+  } catch { return { marked: 0, restored: 0, deleted: 0 } }
+  const timestamp = new Date(value).getTime()
+  if (!Number.isFinite(timestamp)) return { marked: 0, restored: 0, deleted: 0 }
+  const result = { marked: 0, restored: 0, deleted: 0 }
+  for (const file of fs.readdirSync(ASSETS_DIR).filter(name => name.endsWith('.json'))) {
+    const meta = resolveDataPath(ASSETS_DIR, file)
+    let asset: StudyAsset
+    try { asset = readJsonFile<StudyAsset>(meta, { validate: validAsset }) } catch { continue }
+    if (referenced.has(asset.id)) {
+      if (asset.orphaned_at) { delete asset.orphaned_at; writeJsonFile(meta, asset); result.restored++ }
+      continue
+    }
+    const orphanedAt = asset.orphaned_at ? Date.parse(asset.orphaned_at) : NaN
+    if (!Number.isFinite(orphanedAt)) { asset.orphaned_at = new Date(timestamp).toISOString(); writeJsonFile(meta, asset); result.marked++; continue }
+    if (timestamp - orphanedAt < ASSET_GRACE_MS) continue
+    const extension = asset.mime === 'image/jpeg' ? 'jpg' : asset.mime.split('/')[1]
+    try { fs.unlinkSync(resolveDataPath(ASSETS_DIR, `${asset.id}.${extension}`)) } catch (error: any) { if (error?.code !== 'ENOENT') continue }
+    try { fs.unlinkSync(meta); result.deleted++ } catch {}
+  }
+  return result
+}
+
+let lastAssetSweep = 0
+function maybeCleanupStudyAssets() {
+  if (Date.now() - lastAssetSweep < 6 * 60 * 60_000) return
+  lastAssetSweep = Date.now()
+  try { cleanupUnreferencedStudyAssets() } catch {}
+}
 
 function normalizeTags(value: unknown): string[] {
   return Array.isArray(value) ? Array.from(new Set(value.map(item => text(item, 40)).filter(Boolean))).slice(0, 20) : []
@@ -152,6 +191,7 @@ function recordActivity(note: StudyNote, kind: StudyActivity['kind'], section?: 
 }
 
 export function listStudyOverview(includeArchived = false) {
+  maybeCleanupStudyAssets()
   const { fields, sections, notes: visibleNotes } = visibleStudyData(includeArchived)
   const notes = visibleNotes.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at))
   const summaries = notes.map(note => ({

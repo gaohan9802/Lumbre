@@ -1,9 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity, Archive, ArrowDown, ArrowUp, Bold, BookOpen, Check, ChevronLeft, Code2, Edit3, FileText, FlaskConical, Folder,
-  FolderInput, Globe2, Image as ImageIcon, Landmark, Languages, Leaf, List, MessageCircle, MessageCircleQuestion, MoreHorizontal,
+  FileDown, FolderInput, Globe2, Image as ImageIcon, Landmark, Languages, Leaf, List, MessageCircle, MessageCircleQuestion, MoreHorizontal,
   Music2, NotebookPen, Palette, PenTool, PencilLine, Pin, Plus, Quote, RotateCcw, Search, Share2, Sigma, StickyNote, Telescope,
   Trash2, X, type LucideIcon,
 } from 'lucide-react'
@@ -16,6 +16,7 @@ import { InkCanvas } from './InkCanvas'
 import { insertBlockAtCursor } from './editor-blocks'
 import { rememberUndo, type UndoGroup } from './editor-history'
 import { decodeStudyDraft, encodeStudyDraft, studyDraftKey } from './study-draft'
+import { resolveStudyPosition } from './study-position'
 
 type Field = { id: string; name: string; mark?: string; archived: boolean }
 type Section = { id: string; field_id: string; name: string; archived: boolean }
@@ -34,6 +35,8 @@ const uid = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.ran
 const shortDate = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Europe/Madrid', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 const timeOnly = (value: string) => new Date(value).toLocaleTimeString('zh-CN', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false })
 const questionLabel = { open: '等待回答', answered: '已回答', resolved: '已解决' } as const
+const STUDY_LAST_FIELD_KEY = 'lumbre-study-last-field'
+const STUDY_POSITION_KEY = 'lumbre-study-position-v1'
 const FIELD_MARKS: Array<{ value: string; label: string; icon: LucideIcon }> = [
   { value: 'math', label: '数学', icon: Sigma },
   { value: 'code', label: '代码', icon: Code2 },
@@ -80,6 +83,11 @@ function FieldMark({ value, size = 15 }: { value: string; size?: number }) {
   const resolved = LEGACY_MARKS[value] || value
   const Icon = FIELD_MARKS.find(option => option.value === resolved)?.icon
   return Icon ? <Icon size={size} strokeWidth={1.7}/> : <span className="chat-session-mono text-[11px]">{value}</span>
+}
+
+function StudyLivePreview({ content, idPrefix }: { content: string; idPrefix: string }) {
+  const deferredContent = useDeferredValue(content)
+  return <StudyMarkdown content={deferredContent} idPrefix={idPrefix}/>
 }
 
 function noteSummary(note: Note): NoteSummary {
@@ -154,6 +162,8 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
   const quickSavingRef = useRef(false)
   const undoRef = useRef<Note[]>([])
   const undoGroupRef = useRef<UndoGroup>(null)
+  const fieldIdRef = useRef<string | null>(null)
+  const sectionIdRef = useRef<string | null>(null)
 
   const setDirty = (value: boolean) => { dirtyRef.current = value; setDirtyState(value) }
   useEffect(() => { noteRef.current = note }, [note])
@@ -173,9 +183,17 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
   const loadOverview = useCallback(async () => {
     const data = await api.overview()
     setFields(data.fields || []); setSections(data.sections || []); setNotes(data.notes || [])
-    setFieldId(current => current && data.fields?.some((field: Field) => field.id === current) ? current : data.fields?.[0]?.id || null)
+    let raw: string | null = null, legacy: string | null = null
+    try { raw = window.localStorage.getItem(STUDY_POSITION_KEY); legacy = window.localStorage.getItem(STUDY_LAST_FIELD_KEY) } catch {}
+    const position = resolveStudyPosition(raw, legacy, data.fields || [], data.sections || [], fieldIdRef.current, sectionIdRef.current)
+    setFieldId(position.fieldId); setSectionId(position.sectionId)
   }, [])
   useEffect(() => { void loadOverview().catch(cause => setError(cause?.message || '小书桌加载失败')) }, [loadOverview])
+  useEffect(() => {
+    fieldIdRef.current = fieldId; sectionIdRef.current = sectionId
+    if (!fieldId) return
+    try { window.localStorage.setItem(STUDY_POSITION_KEY, JSON.stringify({ fieldId, sectionId })) } catch {}
+  }, [fieldId, sectionId])
 
   const loadNote = useCallback(async (id: string, questionId?: string) => {
     if (dirtyRef.current && !window.confirm('还有未保存的修改，要放弃并打开其他笔记吗？')) return
@@ -384,7 +402,7 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
     const element = textareas.current.get(id), start = element?.selectionStart ?? block.content.length, end = element?.selectionEnd ?? start
     const selected = block.content.slice(start, end) || fallback
     replaceBlock(id, { content: `${block.content.slice(0, start)}${before}${selected}${after}${block.content.slice(end)}` })
-    requestAnimationFrame(() => element?.focus())
+    requestAnimationFrame(() => { element?.focus(); element?.setSelectionRange(start + before.length, start + before.length + selected.length) })
   }
 
   const openQuestion = (afterId?: string, quote?: string, threadId?: string) => { setQuestionComposer({ afterId, quote, threadId }); setQuestionDraft('') }
@@ -462,7 +480,8 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
   const panel = night ? 'border border-night-border bg-night-surface' : 'chat-theme-panel chat-theme-border border'
   const fieldName = fields.find(field => field.id === note?.field_id)?.name || '小书桌'
   const sectionName = note?.section_id ? sections.find(section => section.id === note.section_id)?.name : '未分类'
-  const outline = note?.blocks.flatMap(block => block.type === 'markdown'
+  const deferredBlocks = useDeferredValue(note?.blocks)
+  const outline = deferredBlocks?.flatMap(block => block.type === 'markdown'
     ? Array.from(block.content.matchAll(/^(#{1,6})\s+(.+)$/gm)).map((match, index) => ({ id: `study-heading-${block.id}-${index}`, level: match[1].length, title: match[2].trim() }))
     : []) || []
   const jumpToBlock = (blockId?: string) => {
@@ -474,6 +493,17 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
     if (editing) void save()
     else setActiveBlockId(note?.blocks.find(block => block.type === 'markdown')?.id || null)
     setEditing(value => !value)
+  }
+  const exportPdf = () => {
+    if (!noteRef.current) return
+    const wasEditing = editing, previousTitle = document.title
+    document.title = noteRef.current.title
+    setEditing(false); setNoteMenuOpen(false)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      window.print()
+      document.title = previousTitle
+      if (wasEditing) setEditing(true)
+    }))
   }
   const closeStudy = () => {
     if (dirtyRef.current && !persistDraft() && !window.confirm('本地草稿保存失败，仍然关闭小书桌吗？')) return
@@ -521,6 +551,7 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
               {!!outline.length && <button aria-label="笔记目录" onClick={() => setOutlineOpen(true)} className="chat-theme-icon rounded-full p-2 opacity-55"><List size={15}/></button>}
               <button aria-label="星星的批注" onClick={() => setCommentsOpen(true)} className="chat-theme-icon relative rounded-full p-2 opacity-55"><MessageCircle size={15}/>{note.comments.length > 0 && <span className="chat-theme-accent-bg absolute right-0 top-0 h-2 w-2 rounded-full"/>}</button>
               <button aria-label="分享笔记到 Chat" onClick={shareNote} className="chat-theme-icon rounded-full p-2 opacity-55"><Share2 size={15}/></button>
+              <button aria-label="导出为 PDF" title="导出为 PDF" onClick={exportPdf} className="chat-theme-icon rounded-full p-2 opacity-55"><FileDown size={15}/></button>
               <button onClick={toggleEditing} className="chat-theme-accent-soft chat-theme-accent rounded-full px-3 py-1.5 text-xs">{editing ? <><Check size={13} className="mr-1 inline"/>完成</> : <><Edit3 size={13} className="mr-1 inline"/>编辑</>}</button>
               <div className="relative"><button aria-label="笔记菜单" onClick={() => setNoteMenuOpen(value => !value)} className="chat-theme-icon rounded-full p-2 opacity-55"><MoreHorizontal size={16}/></button>{noteMenuOpen && <div className={`absolute right-0 top-10 z-30 w-36 rounded-2xl p-1 shadow-xl ${panel}`}><button onClick={() => { updateNote(current => ({ ...current, pinned: !current.pinned })); setNoteMenuOpen(false) }} className="chat-theme-hover flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs"><Pin size={13}/>{note.pinned ? '取消置顶' : '置顶'}</button><button onClick={openMove} className="chat-theme-hover flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs"><FolderInput size={13}/>移动到…</button><button onClick={() => { if (window.confirm('将这篇笔记移入归档吗？')) updateNote(current => ({ ...current, archived: true })); setNoteMenuOpen(false) }} className="chat-theme-hover flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs"><Archive size={13}/>归档</button></div>}</div>
             </div>
@@ -537,10 +568,10 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
               <div className="relative"><button title="更多" onPointerDown={rememberInsertPoint} onClick={() => setInsertMenuOpen(value => !value)} className="rounded-lg p-1.5 hover:bg-current/5"><Plus size={14}/></button>{insertMenuOpen && <div className={`absolute left-0 top-9 z-30 w-40 rounded-2xl p-1 shadow-xl ${panel}`}><button onClick={() => { setInkOpen(true); setInsertMenuOpen(false) }} className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs hover:bg-current/5"><PenTool size={13}/>手写卡片</button><button onClick={() => { applySyntax('{', '|かな}', '漢字'); setInsertMenuOpen(false) }} className="w-full rounded-xl px-3 py-2 text-left text-xs hover:bg-current/5">振假名</button><button onClick={() => { applySyntax('\n> [!定义]\n> ', '\n', '定义内容'); setInsertMenuOpen(false) }} className="w-full rounded-xl px-3 py-2 text-left text-xs hover:bg-current/5">定义卡片</button></div>}</div>
               <input ref={imageInput} type="file" accept="image/*" hidden onChange={event => void uploadImage(event.target.files?.[0])}/>
             </div>}
-            <article className={`study-paper-desk min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6 ${editing ? 'pb-24 md:pb-6' : ''}`}><div className="study-paper-sheet mx-auto min-h-full max-w-[820px] px-5 py-7 sm:px-9 sm:py-9">
+            <article className={`study-print-note study-paper-desk min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6 ${editing ? 'pb-24 md:pb-6' : ''}`}><div className="study-paper-sheet mx-auto min-h-full max-w-[820px] px-5 py-7 sm:px-9 sm:py-9">
               {editing ? <input value={note.title} onChange={event => updateNote(current => ({ ...current, title: event.target.value }), 'title')} className="w-full bg-transparent font-serif text-3xl font-semibold outline-none"/> : <h2 className="font-serif text-3xl font-semibold">{note.title}</h2>}
               <div className="mt-3 flex flex-wrap gap-1">{editing ? <input value={note.tags.join(' ')} onChange={event => updateNote(current => ({ ...current, tags: event.target.value.split(/\s+/).filter(Boolean) }), 'tags')} placeholder="标签用空格分开" className="w-full bg-transparent text-xs opacity-55 outline-none"/> : note.tags.map(tag => <span key={tag} className="rounded-full bg-current/5 px-2 py-1 text-[10px] opacity-55">#{tag}</span>)}</div>
-              <div className="mt-7 space-y-5">{note.blocks.map(block => block.type === 'markdown' ? <section key={block.id} data-block-id={block.id} className="relative">{editing ? <textarea ref={element => { if (element) { textareas.current.set(block.id, element); fitTextarea(element) } else textareas.current.delete(block.id) }} value={block.content} onFocus={() => setActiveBlockId(block.id)} onChange={event => { fitTextarea(event.currentTarget); replaceBlock(block.id, { content: event.target.value }) }} placeholder="从这里开始写…" className="study-markdown-editor min-h-48 w-full resize-none overflow-hidden bg-transparent font-serif text-sm leading-7 outline-none"/> : <StudyMarkdown content={block.content} idPrefix={block.id}/>}</section> : block.type === 'question' ? <section key={block.id} data-block-id={block.id} data-question-id={block.id} className={`study-question-card rounded-2xl border-l-2 p-4 ${block.status === 'resolved' ? 'is-resolved' : ''}`}><div className="flex items-center gap-2 text-[9px] tracking-[.12em] opacity-50"><span>提问</span><span>·</span><span>{questionLabel[block.status]}</span><span className="flex-1"/>{editing && <button aria-label="删除提问块" onClick={() => removeBlock(block.id)}><X size={12}/></button>}</div>{block.quote && <blockquote className="mt-3 border-l border-current/20 pl-3 text-xs leading-5 opacity-55">{block.quote}</blockquote>}<p className="mt-3 font-serif text-base leading-7">{block.question}</p>{block.replies.map(reply => <div key={reply.id} className="mt-4 border-t border-current/10 pt-4"><p className="mb-2 text-[10px] opacity-45">{reply.author === 'star' ? '星星' : '小火'} · {shortDate(reply.created_at)}</p><StudyMarkdown content={reply.content}/></div>)}<div className="mt-4 flex flex-wrap gap-3 text-[10px] opacity-55"><button onClick={() => shareQuestion(block)} className="flex items-center gap-1"><Share2 size={11}/>{block.replies.length ? '分享' : '问星星'}</button>{block.replies.length > 0 && <button onClick={() => openQuestion(undefined, block.replies.at(-1)?.content.slice(0, 500), block.id)}>继续追问</button>}<button onClick={() => void setQuestionStatus(block, block.status === 'resolved' ? 'open' : 'resolved')}>{block.status === 'resolved' ? '重新打开' : '标记解决'}</button></div></section> : <figure key={block.id} data-block-id={block.id} className="group relative"><img src={`/api/study/assets/${encodeURIComponent(block.asset_id)}`} alt={block.caption || (block.type === 'ink' ? '手写卡片' : '学习笔记图片')} className="mx-auto max-h-[70dvh] max-w-full rounded-2xl object-contain"/>{editing ? <div className="mt-2 flex gap-2"><input value={block.caption} onChange={event => replaceBlock(block.id, { caption: event.target.value })} placeholder="图片说明（也会被搜索）" className="min-w-0 flex-1 bg-transparent text-center text-xs opacity-60 outline-none"/><button aria-label="移除图片块" onClick={() => removeBlock(block.id)} className="opacity-40"><X size={13}/></button></div> : block.caption && <figcaption className="mt-2 text-center text-xs opacity-50">{block.caption}</figcaption>}</figure>)}</div>
+              <div className="mt-7 space-y-5">{note.blocks.map(block => block.type === 'markdown' ? <section key={block.id} data-block-id={block.id} className="relative">{editing ? <div className="study-live-editor"><div><p className="mb-2 text-[9px] tracking-[.16em] opacity-35">MARKDOWN</p><textarea ref={element => { if (element) { textareas.current.set(block.id, element); fitTextarea(element) } else textareas.current.delete(block.id) }} value={block.content} onFocus={() => setActiveBlockId(block.id)} onChange={event => { fitTextarea(event.currentTarget); replaceBlock(block.id, { content: event.target.value }) }} placeholder="从这里开始写…" className="study-markdown-editor min-h-48 w-full resize-none overflow-hidden bg-transparent font-serif text-sm leading-7 outline-none"/></div><div className="study-live-preview"><p className="mb-3 text-[9px] tracking-[.16em] opacity-35">实时成稿</p><StudyLivePreview content={block.content} idPrefix={block.id}/></div></div> : <StudyMarkdown content={block.content} idPrefix={block.id}/>}</section> : block.type === 'question' ? <section key={block.id} data-block-id={block.id} data-question-id={block.id} className={`study-question-card rounded-2xl border-l-2 p-4 ${block.status === 'resolved' ? 'is-resolved' : ''}`}><div className="flex items-center gap-2 text-[9px] tracking-[.12em] opacity-50"><span>提问</span><span>·</span><span>{questionLabel[block.status]}</span><span className="flex-1"/>{editing && <button aria-label="删除提问块" onClick={() => removeBlock(block.id)}><X size={12}/></button>}</div>{block.quote && <blockquote className="mt-3 border-l border-current/20 pl-3 text-xs leading-5 opacity-55">{block.quote}</blockquote>}<p className="mt-3 font-serif text-base leading-7">{block.question}</p>{block.replies.map(reply => <div key={reply.id} className="mt-4 border-t border-current/10 pt-4"><p className="mb-2 text-[10px] opacity-45">{reply.author === 'star' ? '星星' : '小火'} · {shortDate(reply.created_at)}</p><StudyMarkdown content={reply.content}/></div>)}<div className="mt-4 flex flex-wrap gap-3 text-[10px] opacity-55"><button onClick={() => shareQuestion(block)} className="flex items-center gap-1"><Share2 size={11}/>{block.replies.length ? '分享' : '问星星'}</button>{block.replies.length > 0 && <button onClick={() => openQuestion(undefined, block.replies.at(-1)?.content.slice(0, 500), block.id)}>继续追问</button>}<button onClick={() => void setQuestionStatus(block, block.status === 'resolved' ? 'open' : 'resolved')}>{block.status === 'resolved' ? '重新打开' : '标记解决'}</button></div></section> : <figure key={block.id} data-block-id={block.id} className="group relative"><img src={`/api/study/assets/${encodeURIComponent(block.asset_id)}`} alt={block.caption || (block.type === 'ink' ? '手写卡片' : '学习笔记图片')} className="mx-auto max-h-[70dvh] max-w-full rounded-2xl object-contain"/>{editing ? <div className="mt-2 flex gap-2"><input value={block.caption} onChange={event => replaceBlock(block.id, { caption: event.target.value })} placeholder="图片说明（也会被搜索）" className="min-w-0 flex-1 bg-transparent text-center text-xs opacity-60 outline-none"/><button aria-label="移除图片块" onClick={() => removeBlock(block.id)} className="opacity-40"><X size={13}/></button></div> : block.caption && <figcaption className="mt-2 text-center text-xs opacity-50">{block.caption}</figcaption>}</figure>)}</div>
               {error && <p role="alert" className="mt-6 rounded-xl bg-red-500/10 p-3 text-xs text-red-500">{error}</p>}
             </div></article>
           </> : <div className="m-auto max-w-md p-8 text-center"><NotebookPen size={28} className="mx-auto opacity-25"/><p className="mt-4 font-serif text-xl">选一篇笔记，或新建一篇</p><p className="mt-2 text-xs opacity-40">数学公式、代码、日语振假名和提问都可以写在这里。</p></div>}

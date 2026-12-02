@@ -358,6 +358,24 @@
   .study-paper-sheet {
     background: color-mix(in srgb, var(--chat-surface) 96%, transparent);
     border-radius: .75rem;
+    container-type: inline-size;
+  }
+  .study-live-editor { display: grid; gap: 1.5rem; }
+  .study-live-preview {
+    position: sticky;
+    top: -.5rem;
+    z-index: 1;
+    order: -1;
+    max-height: 34dvh;
+    overflow-y: auto;
+    border: 1px dashed color-mix(in srgb, var(--chat-border) 72%, transparent);
+    border-radius: .75rem;
+    background: color-mix(in srgb, var(--chat-surface) 98%, transparent);
+    padding: 1rem;
+  }
+  @container (min-width: 560px) {
+    .study-live-editor { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+    .study-live-preview { top: 1rem; order: 0; max-height: calc(100dvh - 12rem); min-height: 12rem; border-width: 0 0 0 1px; border-radius: 0; background: transparent; padding: 0 0 0 1.5rem; }
   }
   .study-markdown-editor { field-sizing: content; }
   .study-markdown-editor:focus-visible { outline: none !important; }
@@ -374,6 +392,49 @@
     .study-paper-sheet { border-radius: .5rem; }
   }
 
+}
+
+@media print {
+  @page { margin: 14mm 13mm 16mm; }
+  html,
+  body,
+  body > div { height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  body { background: #fff !important; color: #24201f !important; }
+  body * { visibility: hidden !important; }
+  body *:has(.study-print-note) {
+    position: static !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
+  .study-print-note,
+  .study-print-note * { visibility: visible !important; }
+  .study-shell,
+  .study-shell > div,
+  .study-shell > div > div,
+  .study-shell main { display: block !important; height: auto !important; min-height: 0 !important; overflow: visible !important; }
+  .study-shell header,
+  .study-shell aside,
+  .study-shell main > :not(.study-print-note) { display: none !important; }
+  .study-print-note {
+    position: static !important;
+    width: 100% !important;
+    overflow: visible !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+  .study-print-note .study-paper-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+  .study-print-note .study-code,
+  .study-print-note figure,
+  .study-print-note .study-question-card { break-inside: avoid; }
 }
 
 /* Star replies lie directly on the shared paper; only the user's side has a bubble. */
