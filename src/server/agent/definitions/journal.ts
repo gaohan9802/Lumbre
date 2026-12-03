@@ -277,10 +277,16 @@ export const JOURNAL_TOOL_DEFINITIONS = [
   },
   {
     "name": "view_home_camera",
-    "description": "主动看一眼家里的摄像头并取得一张此刻的真实画面。只有你自己确实想看，或小火请你看时才调用；每次调用才拍一张，不会持续观看。",
+    "description": "主动看一眼家里的摄像头并取得一张此刻的真实画面，也可以先让镜头向左、右、上或下转一步再看。只有你自己确实想看，或小火请你看时才调用；每次调用才移动一次、拍一张，不会持续观看。",
     "input_schema": {
       "type": "object",
-      "properties": {}
+      "properties": {
+        "direction": {
+          "type": "string",
+          "enum": ["left", "right", "up", "down"],
+          "description": "可选：先把镜头向哪个方向转一步；不填则原地拍一张"
+        }
+      }
     }
   },
   {

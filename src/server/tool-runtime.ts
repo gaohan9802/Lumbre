@@ -380,7 +380,7 @@ export async function executeRegisteredToolHandler(
           created_at: ph.created_at,
         })
       }
-      case 'view_home_camera': return JSON.stringify(await captureHomeCamera())
+      case 'view_home_camera': return JSON.stringify(await captureHomeCamera(input.direction))
       case 'save_chat_foto': {
         const resolved = chatPhoto(input, context)
         if (!resolved.photo || !resolved.ref || !context?.sessionId) return JSON.stringify({ error: 'chat_image_not_found' })

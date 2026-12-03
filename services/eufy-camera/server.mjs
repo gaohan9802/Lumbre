@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, isAbsolute } from 'node:path'
-import { EufyMega, FileSessionStore, LoginStatus } from '@mega-yfue/eufy-sdk'
+import { EufyMega, FileSessionStore, LoginStatus, PtzDirection } from '@mega-yfue/eufy-sdk'
 
 const PORT = Number(process.env.EUFY_CAMERA_PORT || 8781)
 function fileSecret(path) {
@@ -22,12 +22,14 @@ const SESSION_FILE = String(process.env.EUFY_SESSION_FILE || '/data/session.json
 const FFMPEG_PATH = String(process.env.EUFY_FFMPEG_PATH || '/usr/bin/ffmpeg')
 const MAX_BODY_BYTES = 16 * 1024
 const MAX_JPEG_BYTES = 12 * 1024 * 1024
+const PTZ_SETTLE_MS = 1_500
+const PTZ_DIRECTIONS = new Set(Object.values(PtzDirection))
 
 let client
 let loginResult
 let loginPromise
 let selectedCamera
-let snapshotPromise
+let cameraOperation = Promise.resolve()
 let lastError = ''
 
 function configured() {
@@ -127,19 +129,32 @@ async function resolveCamera() {
   return selectedCamera
 }
 
-async function capture() {
+function direction(value) {
+  if (value === undefined || value === '') return undefined
+  if (typeof value !== 'string' || !PTZ_DIRECTIONS.has(value)) throw new Error('invalid_camera_direction')
+  return value
+}
+
+async function capture(move) {
   const login = await ensureLogin()
   if (login.status !== LoginStatus.Ok) return { authRequired: authStatus(login) }
   const { device, camera } = await resolveCamera()
+  if (move) {
+    const ptz = device.ptz?.()
+    if (typeof ptz?.rotate !== 'function') throw new Error('camera_ptz_unavailable')
+    await ptz.rotate(PtzDirection[move])
+    await new Promise(resolve => setTimeout(resolve, PTZ_SETTLE_MS))
+  }
   const shot = await camera.snapshotLive()
   const jpeg = Buffer.from(shot?.jpeg || [])
   if (jpeg.length < 4 || jpeg.length > MAX_JPEG_BYTES || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error('invalid_camera_jpeg')
   return { jpeg, width: Number(shot.width) || 0, height: Number(shot.height) || 0, name: device.name || '', model: device.model || '' }
 }
 
-async function snapshot() {
-  if (!snapshotPromise) snapshotPromise = capture().finally(() => { snapshotPromise = undefined })
-  return snapshotPromise
+function snapshot(move) {
+  const next = cameraOperation.catch(() => undefined).then(() => capture(move))
+  cameraOperation = next.then(() => undefined, () => undefined)
+  return next
 }
 
 async function continueLogin(value) {
@@ -181,7 +196,8 @@ const server = createServer(async (request, response) => {
       return json(response, 200, { ok: result.status === LoginStatus.Ok, auth: authStatus(result) })
     }
     if (request.method === 'POST' && url.pathname === '/v1/snapshot') {
-      const result = await snapshot()
+      const input = Number(request.headers['content-length'] || 0) > 0 ? await body(request) : {}
+      const result = await snapshot(direction(input.direction))
       if (result.authRequired) return json(response, 428, { error: 'auth_required', auth: result.authRequired })
       response.writeHead(200, {
         'Content-Type': 'image/jpeg',
@@ -198,8 +214,9 @@ const server = createServer(async (request, response) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     lastError = message.slice(0, 300)
-    const status = ['invalid_body', 'invalid_code', 'invalid_captcha'].includes(message) ? 400
+    const status = ['invalid_body', 'invalid_code', 'invalid_captcha', 'invalid_camera_direction'].includes(message) ? 400
       : message === 'auth_not_pending' ? 409
+        : message === 'camera_ptz_unavailable' ? 409
         : message === 'camera_not_configured' ? 503
           : 500
     return json(response, status, { error: message.slice(0, 120) })

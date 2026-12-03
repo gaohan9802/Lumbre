@@ -19,6 +19,7 @@ test('home camera accepts one bounded JPEG from the private bridge', async () =>
     assert.equal(String(url), 'http://eufy-camera:8781/v1/snapshot')
     assert.equal(init?.method, 'POST')
     assert.equal((init?.headers as any).authorization, `Bearer ${process.env.LUMBRE_EUFY_CAMERA_SECRET}`)
+    assert.equal(init?.body, '{}')
     return new Response(Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]), {
       headers: { 'content-type': 'image/jpeg', 'content-length': '4', 'x-image-width': '640', 'x-image-height': '360' },
     })
@@ -29,6 +30,22 @@ test('home camera accepts one bounded JPEG from the private bridge', async () =>
     assert.equal(shot.width, 640)
     assert.equal(shot.height, 360)
     assert.equal(shot.url, 'data:image/jpeg;base64,/9j/2Q==')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('home camera forwards one bounded movement before capture', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (_url, init) => {
+    assert.equal(init?.body, '{"direction":"left"}')
+    return new Response(Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]))
+  }
+  try {
+    const { captureHomeCamera } = await import('../../src/server/home-camera')
+    const shot = await captureHomeCamera('left')
+    assert.match(shot.caption, /向左转/)
+    await assert.rejects(() => captureHomeCamera('around'), /转向无效/)
   } finally {
     globalThis.fetch = originalFetch
   }

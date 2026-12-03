@@ -21,6 +21,11 @@ test('camera bridge keeps health public and every camera action private', async 
     const health = await fetch(`http://127.0.0.1:${port}/health`).then(response => response.json())
     assert.deepEqual(health, { ok: true, configured: false, auth: 'signed_out' })
     assert.equal((await fetch(`http://127.0.0.1:${port}/v1/snapshot`, { method: 'POST' })).status, 401)
+    const invalid = await fetch(`http://127.0.0.1:${port}/v1/snapshot`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ direction: 'around' }),
+    })
+    assert.equal(invalid.status, 400)
+    assert.equal((await invalid.json()).error, 'invalid_camera_direction')
     const configured = await fetch(`http://127.0.0.1:${port}/v1/snapshot`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })
     assert.equal(configured.status, 503)
     assert.equal((await configured.json()).error, 'camera_not_configured')

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 
 const DEFAULT_URL = 'http://eufy-camera:8781'
 const MAX_JPEG_BYTES = 12 * 1024 * 1024
+const DIRECTIONS = new Set(['left', 'right', 'up', 'down'])
 
 function fileSecret() {
   try { return readFileSync(process.env.LUMBRE_EUFY_CAMERA_TOKEN_FILE || '/persistent/eufy-camera-token', 'utf8').trim() } catch { return '' }
@@ -18,8 +19,10 @@ function config() {
   return { url: `${url.toString().replace(/\/$/, '')}/v1/snapshot`, secret }
 }
 
-export async function captureHomeCamera() {
+export async function captureHomeCamera(directionValue?: unknown) {
   const { url, secret } = config()
+  const direction = directionValue === undefined || directionValue === '' ? undefined : String(directionValue)
+  if (direction && !DIRECTIONS.has(direction)) throw new Error('摄像头转向无效')
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 50_000)
   timer.unref?.()
@@ -27,7 +30,8 @@ export async function captureHomeCamera() {
   try {
     response = await fetch(url, {
       method: 'POST',
-      headers: { authorization: `Bearer ${secret}` },
+      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ direction }),
       cache: 'no-store',
       signal: controller.signal,
     })
@@ -47,7 +51,7 @@ export async function captureHomeCamera() {
   if (jpeg.length < 4 || jpeg.length > MAX_JPEG_BYTES || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error('摄像头返回了无效照片')
   return {
     id: `home-camera:${Date.now()}`,
-    caption: '刚刚从家里的摄像头看见的画面',
+    caption: direction ? `镜头向${({ left: '左', right: '右', up: '上', down: '下' } as const)[direction as 'left' | 'right' | 'up' | 'down']}转后看见的画面` : '刚刚从家里的摄像头看见的画面',
     width: Number(response.headers.get('x-image-width') || 0) || undefined,
     height: Number(response.headers.get('x-image-height') || 0) || undefined,
     url: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
