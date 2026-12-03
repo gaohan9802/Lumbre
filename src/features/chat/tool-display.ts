@@ -37,6 +37,7 @@ export const TOOL_DISPLAY_LABELS: Record<string, string> = {
   list_foto_albums: '翻了翻相册',
   read_foto: '逛了逛照片墙',
   view_foto: '仔细看了张照片',
+  view_home_camera: '看了一眼家里',
   save_chat_foto: '收藏了一张照片',
   edit_foto: '修改了照片说明',
   delete_foto: '删掉了一张照片',

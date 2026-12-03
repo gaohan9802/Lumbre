@@ -41,7 +41,7 @@ test('internal bridge exposes only registered Lumbre chat tools behind its own s
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('cache-control'), 'no-store')
   const body = await response.json()
-  assert.equal(body.tools.length, 85)
+  assert.equal(body.tools.length, 86)
   assert.equal(body.tools.some((tool: any) => tool.name === 'read_study_notebook'), true)
   assert.equal(body.tools.some((tool: any) => tool.name === 'respond_study_notebook'), true)
   const studyWriter = body.tools.find((tool: any) => tool.name === 'respond_study_notebook')
@@ -60,6 +60,7 @@ test('internal bridge exposes only registered Lumbre chat tools behind its own s
   assert.equal(body.tools.some((tool: any) => tool.name === 'send_sticker'), false)
   assert.equal(body.tools.some((tool: any) => tool.name === 'cedar_play'), true)
   assert.equal(body.tools.some((tool: any) => tool.name === 'nursery'), true)
+  assert.equal(body.tools.some((tool: any) => tool.name === 'view_home_camera'), true)
 })
 
 test('bridge reuses Lumbre policy, hides confirmation tokens from Claude and keeps them for the UI', async () => {
@@ -130,6 +131,7 @@ test('unattended CC wakes can execute the full registered Lumbre tool set', asyn
   assert.equal(tools.some((tool: any) => tool.name === 'get_location'), false)
   assert.equal(tools.some((tool: any) => tool.name === 'cedar_play'), true)
   assert.equal(tools.some((tool: any) => tool.name === 'cedar_account'), true)
+  assert.equal(tools.some((tool: any) => tool.name === 'view_home_camera'), false)
 
   const diary = journal.writeDiary({
     date: '2026-09-19', author: 'star', title: 'wake fixture', content: 'before', visibility: 'public',

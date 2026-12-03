@@ -19,7 +19,7 @@ const DEFINITIONS = [
 const TOOL_ORDER = [
   'breath', 'hold', 'grow', 'trace', 'pulse', 'dream', 'recall_memory', 'remember', 'review_memory', 'lock_memory', 'manage_formal_memory', 'manage_memory_family',
   'write_diary', 'read_diary', 'comment_diary', 'update_diary', 'delete_diary', 'unlock_diary', 'set_password', 'timeline',
-  'list_foto_albums', 'read_foto', 'view_foto', 'save_chat_foto', 'edit_foto', 'delete_foto', 'comment_foto', 'read_travel_journal', 'write_travel_journal',
+  'list_foto_albums', 'read_foto', 'view_foto', 'view_home_camera', 'save_chat_foto', 'edit_foto', 'delete_foto', 'comment_foto', 'read_travel_journal', 'write_travel_journal',
   'read_todo', 'add_todo', 'edit_todo', 'remove_todo', 'comment_todo',
   'wake_me',
   'search_web', 'fetch_txt', 'fetch_markdown', 'fetch_html', 'fetch_json',

@@ -145,13 +145,13 @@ class OpenAICompatibleSession implements GatewayProviderSession {
     this.messages.push(...results.map(result => ({ role: 'tool', tool_call_id: result.id, content: result.modelResult })))
     const photoParts: any[] = []
     for (const result of results) {
-      if (result.name !== 'view_foto') continue
+      if (result.name !== 'view_foto' && result.name !== 'view_home_camera') continue
       try {
         const parsed = JSON.parse(result.result)
         if (parsed?.url) photoParts.push({ type: 'image_url', image_url: { url: resolvePhotoUrl(parsed.url, this.config.origin) } })
       } catch {}
     }
-    if (photoParts.length) this.messages.push({ role: 'user', content: [{ type: 'text', text: '这是照片墙上照片的画面内容：' }, ...photoParts] })
+    if (photoParts.length) this.messages.push({ role: 'user', content: [{ type: 'text', text: '这是工具刚刚取到的实际画面：' }, ...photoParts] })
   }
 }
 

@@ -51,6 +51,7 @@ import { readSummaryArchiveEntry, searchSummaryArchive } from './summary-archive
 import { createMemoryCandidate, createMemoryConflict, createMemoryFamily, createWorkingMemory, endMemoryFamily, getMemoryFamilyLevel, listMemoryConflicts, listMemoryFamilies, listRecycledFamilies, listRecycledMemories, listWorkingMemories, mergeMemoryFamilies, recallStarMemoryBundle, recycleCanonicalMemory, recycleMemoryFamily, removeMemoryFamilyMembership, resolveMemoryConflict, restoreCanonicalMemory, restoreMemoryFamily, reviewMemoryCandidate, reviewWorkingMemory, setCanonicalMemoryLock, setMemoryFamilyLock, setMemoryFamilyMembership, splitMemoryFamily, updateCanonicalMemory, updateMemoryFamily, type SourceRef } from './star-memory'
 import { executeCedarToyTool } from './cedartoy'
 import { executeNurseryCommand } from './nursery'
+import { captureHomeCamera } from './home-camera'
 export { getUserContext, updateUserContext } from './agent/tools/user-context'
 
 const BRAIN_TOOLS = new Set(['breath', 'hold', 'grow', 'trace', 'pulse', 'dream'])
@@ -379,6 +380,7 @@ export async function executeRegisteredToolHandler(
           created_at: ph.created_at,
         })
       }
+      case 'view_home_camera': return JSON.stringify(await captureHomeCamera())
       case 'save_chat_foto': {
         const resolved = chatPhoto(input, context)
         if (!resolved.photo || !resolved.ref || !context?.sessionId) return JSON.stringify({ error: 'chat_image_not_found' })

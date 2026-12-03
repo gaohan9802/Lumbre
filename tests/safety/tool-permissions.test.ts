@@ -26,9 +26,9 @@ before(async () => {
 after(() => rmSync(root, { recursive: true, force: true }))
 
 test('all legacy tool contracts have exactly one policy registration', () => {
-  assert.equal(registry.registeredToolCount(), 85)
-  assert.equal(registry.ALL_TOOLS.length, 85)
-  assert.equal(new Set(registry.ALL_TOOLS.map(tool => tool.name)).size, 85)
+  assert.equal(registry.registeredToolCount(), 86)
+  assert.equal(registry.ALL_TOOLS.length, 86)
+  assert.equal(new Set(registry.ALL_TOOLS.map(tool => tool.name)).size, 86)
   for (const removed of ['write_timeline_encouragements', 'read_timeline_encouragements', 'edit_timeline_encouragement', 'delete_timeline_encouragement', 'read_life_timeline', 'get_weather', 'get_location', 'gmail_status', 'send_email', 'read_emails', 'search_emails', 'read_email_detail', 'reply_email', 'list_stickers', 'send_sticker']) {
     assert.equal(registry.ALL_TOOLS.some(tool => tool.name === removed), false, removed)
   }
@@ -86,7 +86,8 @@ test('green, yellow, red, and black policy decisions fail closed', () => {
 test('unattended wake receives every registered tool including CedarToy games', () => {
   const wake = contextModule.createToolContext({ source: 'unattended-wake', actorId: 'wake' })
   const names = registry.toolsForContext(wake).map(tool => tool.name)
-  assert.equal(names.length, registry.registeredToolCount())
+  assert.equal(names.length, registry.registeredToolCount() - 1)
+  assert.equal(names.includes('view_home_camera'), false)
   for (const allowed of ['delete_diary', 'remove_todo', 'update_period', 'read_health_summary', 'set_password', 'bite_otter_nape', 'nursery']) {
     assert.equal(names.includes(allowed), true, allowed)
   }

@@ -276,6 +276,14 @@ export const JOURNAL_TOOL_DEFINITIONS = [
     }
   },
   {
+    "name": "view_home_camera",
+    "description": "主动看一眼家里的摄像头并取得一张此刻的真实画面。只有你自己确实想看，或小火请你看时才调用；每次调用才拍一张，不会持续观看。",
+    "input_schema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
     "name": "save_chat_foto",
     "description": "把当前聊天里小火发来的某张图收进照片墙。即使小火当时点了‘不用’，你喜欢的话也可以自己收藏；只能使用当前会话真实存在的 message_id 和 image_index。",
     "input_schema": {

@@ -50,7 +50,6 @@ const MAX_WAKE_TOOL_CALLS = 10
 
 export interface WakeDigest {
   tools: Array<{ name: string; target?: string; fingerprint: string }>
-  spokenSummary?: string
   pushes?: string[]
 }
 
@@ -704,7 +703,6 @@ last_msg_time=${lastMsgTime}`
   const recentDigests = loadWakeLogs().filter(log => log.digest && (!log.sessionId || log.sessionId === sessionId)).slice(-12).map(log => ({
     at: madridTimeStr(log.timestamp),
     tools: log.digest?.tools,
-    spokenSummary: log.digest?.spokenSummary,
     pushes: log.digest?.pushes,
   }))
   const promptWithHistory = recentDigests.length
@@ -910,7 +908,6 @@ ${traceSummary}` : responseText)
       target: actionTarget(tc.input) || undefined,
       fingerprint: actionFingerprint(tc.name, tc.input),
     })),
-    spokenSummary: !silent && responseText ? responseText.slice(0, 240) : undefined,
     pushes: deliveredPushes.length ? deliveredPushes : undefined,
   }
   const log: WakeLog = {
