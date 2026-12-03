@@ -3,7 +3,7 @@
 import { useCallback, useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity, Archive, ArrowDown, ArrowUp, Bold, BookOpen, Check, ChevronLeft, Code2, Edit3, FileText, FlaskConical, Folder,
-  FileDown, FolderInput, Globe2, Image as ImageIcon, Landmark, Languages, Leaf, List, MessageCircle, MessageCircleQuestion, MoreHorizontal,
+  Eye, FileDown, FolderInput, Globe2, Image as ImageIcon, Landmark, Languages, Leaf, List, MessageCircle, MessageCircleQuestion, MoreHorizontal,
   Music2, NotebookPen, Palette, PenTool, PencilLine, Pin, Plus, Quote, RotateCcw, Search, Share2, Sigma, StickyNote, Telescope,
   Trash2, X, type LucideIcon,
 } from 'lucide-react'
@@ -56,7 +56,7 @@ const fitTextarea = (element: HTMLTextAreaElement) => {
   if (globalThis.CSS?.supports?.('field-sizing', 'content')) return
   const scroller = element.closest<HTMLElement>('.study-paper-desk'), scrollTop = scroller?.scrollTop
   element.style.height = 'auto'
-  element.style.height = `${Math.max(192, element.scrollHeight)}px`
+  element.style.height = `${Math.max(96, element.scrollHeight)}px`
   if (scroller && scrollTop !== undefined) scroller.scrollTop = scrollTop
 }
 
@@ -116,6 +116,7 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
   const [sectionId, setSectionId] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
   const [editing, setEditing] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
   const [dirty, setDirtyState] = useState(false)
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved')
   const [error, setError] = useState('')
@@ -210,7 +211,7 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
     }
     const next = recovered || server
     undoRef.current = []; undoGroupRef.current = null
-    setNote(next); noteRef.current = next; setFieldId(next.field_id); setSectionId(next.section_id || null); setDirty(!!recovered); setSaveState(recovered ? 'saving' : 'saved'); setEditing(!!recovered); setError('')
+    setNote(next); noteRef.current = next; setFieldId(next.field_id); setSectionId(next.section_id || null); setDirty(!!recovered); setSaveState(recovered ? 'saving' : 'saved'); setEditing(!!recovered); setPreviewing(false); setError('')
     if (recovered) revisionRef.current += 1
     if (questionId) requestAnimationFrame(() => setTimeout(() => document.querySelector(`[data-question-id="${CSS.escape(questionId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80))
   }, [])
@@ -218,13 +219,13 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
     if (dirtyRef.current && !window.confirm('还有未保存的修改，要放弃并返回笔记列表吗？')) return
     if (noteRef.current) window.localStorage.removeItem(studyDraftKey(noteRef.current.id))
     undoRef.current = []; undoGroupRef.current = null
-    setNote(null); noteRef.current = null; setEditing(false); setError('')
+    setNote(null); noteRef.current = null; setEditing(false); setPreviewing(false); setError('')
   }
   const leaveSection = () => {
     if (dirtyRef.current && !window.confirm('还有未保存的修改，要放弃并返回分区吗？')) return
     if (noteRef.current) window.localStorage.removeItem(studyDraftKey(noteRef.current.id))
     undoRef.current = []; undoGroupRef.current = null
-    setSectionId(null); setNote(null); noteRef.current = null; setEditing(false); setError('')
+    setSectionId(null); setNote(null); noteRef.current = null; setEditing(false); setPreviewing(false); setError('')
   }
 
   const refreshNote = useCallback(async () => {
@@ -402,6 +403,7 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
     const element = textareas.current.get(id), start = element?.selectionStart ?? block.content.length, end = element?.selectionEnd ?? start
     const selected = block.content.slice(start, end) || fallback
     replaceBlock(id, { content: `${block.content.slice(0, start)}${before}${selected}${after}${block.content.slice(end)}` })
+    setPreviewing(false)
     requestAnimationFrame(() => { element?.focus(); element?.setSelectionRange(start + before.length, start + before.length + selected.length) })
   }
 
@@ -490,9 +492,20 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
     requestAnimationFrame(() => document.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
   }
   const toggleEditing = () => {
-    if (editing) void save()
+    if (editing) { setPreviewing(false); void save() }
     else setActiveBlockId(note?.blocks.find(block => block.type === 'markdown')?.id || null)
     setEditing(value => !value)
+  }
+  const togglePreview = () => {
+    if (!previewing) rememberInsertPoint()
+    setPreviewing(value => !value)
+    if (previewing) requestAnimationFrame(() => {
+      const element = activeBlockId ? textareas.current.get(activeBlockId) : undefined
+      if (!element) return
+      fitTextarea(element); element.focus()
+      const point = insertPoint.current
+      if (point?.blockId === activeBlockId) element.setSelectionRange(point.offset, point.offset)
+    })
   }
   const exportPdf = () => {
     if (!noteRef.current) return
@@ -557,6 +570,7 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
             </div>
             {editing && <div className="study-editor-toolbar chat-theme-input flex shrink-0 items-center gap-1 overflow-x-auto border px-3 py-2 md:rounded-none md:border-x-0 md:border-t-0">
               <button aria-label="撤销上一步" title="撤销上一步" disabled={!undoRef.current.length} onClick={undoLastChange} className="rounded-lg p-1.5 hover:bg-current/5 disabled:opacity-20"><RotateCcw size={14}/></button>
+              <button aria-label={previewing ? '继续写作' : '预览排版'} title={previewing ? '继续写作' : '预览排版'} aria-pressed={previewing} onClick={togglePreview} className={`rounded-lg p-1.5 hover:bg-current/5 ${previewing ? 'chat-theme-accent-soft chat-theme-accent' : ''}`}><Eye size={14}/></button>
               <button title="标题" onClick={() => applySyntax('\n## ', '\n', '小节标题')} className="rounded-lg px-2 py-1 text-xs hover:bg-current/5">H2</button>
               <button title="粗体" onClick={() => applySyntax('**', '**')} className="rounded-lg p-1.5 hover:bg-current/5"><Bold size={14}/></button>
               <button title="列表" onClick={() => applySyntax('\n- ', '', '列表项')} className="rounded-lg p-1.5 hover:bg-current/5"><List size={14}/></button>
@@ -569,9 +583,8 @@ export function StudyView({ onClose }: { onClose?: () => void }) {
               <input ref={imageInput} type="file" accept="image/*" hidden onChange={event => void uploadImage(event.target.files?.[0])}/>
             </div>}
             <article className={`study-print-note study-paper-desk min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6 ${editing ? 'pb-24 md:pb-6' : ''}`}><div className="study-paper-sheet mx-auto min-h-full max-w-[820px] px-5 py-7 sm:px-9 sm:py-9">
-              {editing ? <input value={note.title} onChange={event => updateNote(current => ({ ...current, title: event.target.value }), 'title')} className="w-full bg-transparent font-serif text-3xl font-semibold outline-none"/> : <h2 className="font-serif text-3xl font-semibold">{note.title}</h2>}
-              <div className="mt-3 flex flex-wrap gap-1">{editing ? <input value={note.tags.join(' ')} onChange={event => updateNote(current => ({ ...current, tags: event.target.value.split(/\s+/).filter(Boolean) }), 'tags')} placeholder="标签用空格分开" className="w-full bg-transparent text-xs opacity-55 outline-none"/> : note.tags.map(tag => <span key={tag} className="rounded-full bg-current/5 px-2 py-1 text-[10px] opacity-55">#{tag}</span>)}</div>
-              <div className="mt-7 space-y-5">{note.blocks.map(block => block.type === 'markdown' ? <section key={block.id} data-block-id={block.id} className="relative">{editing ? <div className="study-live-editor"><div><p className="mb-2 text-[9px] tracking-[.16em] opacity-35">MARKDOWN</p><textarea ref={element => { if (element) { textareas.current.set(block.id, element); fitTextarea(element) } else textareas.current.delete(block.id) }} value={block.content} onFocus={() => setActiveBlockId(block.id)} onChange={event => { fitTextarea(event.currentTarget); replaceBlock(block.id, { content: event.target.value }) }} placeholder="从这里开始写…" className="study-markdown-editor min-h-48 w-full resize-none overflow-hidden bg-transparent font-serif text-sm leading-7 outline-none"/></div><div className="study-live-preview"><p className="mb-3 text-[9px] tracking-[.16em] opacity-35">实时成稿</p><StudyLivePreview content={block.content} idPrefix={block.id}/></div></div> : <StudyMarkdown content={block.content} idPrefix={block.id}/>}</section> : block.type === 'question' ? <section key={block.id} data-block-id={block.id} data-question-id={block.id} className={`study-question-card rounded-2xl border-l-2 p-4 ${block.status === 'resolved' ? 'is-resolved' : ''}`}><div className="flex items-center gap-2 text-[9px] tracking-[.12em] opacity-50"><span>提问</span><span>·</span><span>{questionLabel[block.status]}</span><span className="flex-1"/>{editing && <button aria-label="删除提问块" onClick={() => removeBlock(block.id)}><X size={12}/></button>}</div>{block.quote && <blockquote className="mt-3 border-l border-current/20 pl-3 text-xs leading-5 opacity-55">{block.quote}</blockquote>}<p className="mt-3 font-serif text-base leading-7">{block.question}</p>{block.replies.map(reply => <div key={reply.id} className="mt-4 border-t border-current/10 pt-4"><p className="mb-2 text-[10px] opacity-45">{reply.author === 'star' ? '星星' : '小火'} · {shortDate(reply.created_at)}</p><StudyMarkdown content={reply.content}/></div>)}<div className="mt-4 flex flex-wrap gap-3 text-[10px] opacity-55"><button onClick={() => shareQuestion(block)} className="flex items-center gap-1"><Share2 size={11}/>{block.replies.length ? '分享' : '问星星'}</button>{block.replies.length > 0 && <button onClick={() => openQuestion(undefined, block.replies.at(-1)?.content.slice(0, 500), block.id)}>继续追问</button>}<button onClick={() => void setQuestionStatus(block, block.status === 'resolved' ? 'open' : 'resolved')}>{block.status === 'resolved' ? '重新打开' : '标记解决'}</button></div></section> : <figure key={block.id} data-block-id={block.id} className="group relative"><img src={`/api/study/assets/${encodeURIComponent(block.asset_id)}`} alt={block.caption || (block.type === 'ink' ? '手写卡片' : '学习笔记图片')} className="mx-auto max-h-[70dvh] max-w-full rounded-2xl object-contain"/>{editing ? <div className="mt-2 flex gap-2"><input value={block.caption} onChange={event => replaceBlock(block.id, { caption: event.target.value })} placeholder="图片说明（也会被搜索）" className="min-w-0 flex-1 bg-transparent text-center text-xs opacity-60 outline-none"/><button aria-label="移除图片块" onClick={() => removeBlock(block.id)} className="opacity-40"><X size={13}/></button></div> : block.caption && <figcaption className="mt-2 text-center text-xs opacity-50">{block.caption}</figcaption>}</figure>)}</div>
+              {editing ? <input value={note.title} onChange={event => updateNote(current => ({ ...current, title: event.target.value }), 'title')} className="no-frame w-full bg-transparent font-serif text-3xl font-semibold outline-none"/> : <h2 className="font-serif text-3xl font-semibold">{note.title}</h2>}
+              <div className="mt-7 space-y-5">{note.blocks.map(block => block.type === 'markdown' ? <section key={block.id} data-block-id={block.id} className="relative">{editing ? <div><textarea hidden={previewing} ref={element => { if (element) { textareas.current.set(block.id, element); fitTextarea(element) } else textareas.current.delete(block.id) }} value={block.content} onFocus={() => setActiveBlockId(block.id)} onChange={event => { fitTextarea(event.currentTarget); replaceBlock(block.id, { content: event.target.value }) }} placeholder="从这里开始写…" className="study-markdown-editor no-frame min-h-24 w-full resize-none overflow-hidden bg-transparent font-serif text-base leading-8 outline-none"/><div hidden={!previewing} className="min-h-24 py-1"><StudyLivePreview content={block.content} idPrefix={block.id}/></div></div> : <StudyMarkdown content={block.content} idPrefix={block.id}/>}</section> : block.type === 'question' ? <section key={block.id} data-block-id={block.id} data-question-id={block.id} className={`study-question-card rounded-2xl border-l-2 p-4 ${block.status === 'resolved' ? 'is-resolved' : ''}`}><div className="flex items-center gap-2 text-[9px] tracking-[.12em] opacity-50"><span>提问</span><span>·</span><span>{questionLabel[block.status]}</span><span className="flex-1"/>{editing && <button aria-label="删除提问块" onClick={() => removeBlock(block.id)}><X size={12}/></button>}</div>{block.quote && <blockquote className="mt-3 border-l border-current/20 pl-3 text-xs leading-5 opacity-55">{block.quote}</blockquote>}<p className="mt-3 font-serif text-base leading-7">{block.question}</p>{block.replies.map(reply => <div key={reply.id} className="mt-4 border-t border-current/10 pt-4"><p className="mb-2 text-[10px] opacity-45">{reply.author === 'star' ? '星星' : '小火'} · {shortDate(reply.created_at)}</p><StudyMarkdown content={reply.content}/></div>)}<div className="mt-4 flex flex-wrap gap-3 text-[10px] opacity-55"><button onClick={() => shareQuestion(block)} className="flex items-center gap-1"><Share2 size={11}/>{block.replies.length ? '分享' : '问星星'}</button>{block.replies.length > 0 && <button onClick={() => openQuestion(undefined, block.replies.at(-1)?.content.slice(0, 500), block.id)}>继续追问</button>}<button onClick={() => void setQuestionStatus(block, block.status === 'resolved' ? 'open' : 'resolved')}>{block.status === 'resolved' ? '重新打开' : '标记解决'}</button></div></section> : <figure key={block.id} data-block-id={block.id} className="group relative"><img src={`/api/study/assets/${encodeURIComponent(block.asset_id)}`} alt={block.caption || (block.type === 'ink' ? '手写卡片' : '学习笔记图片')} className="mx-auto max-h-[70dvh] max-w-full rounded-2xl object-contain"/>{editing ? <div className="mt-2 flex gap-2"><input value={block.caption} onChange={event => replaceBlock(block.id, { caption: event.target.value })} placeholder="图片说明（也会被搜索）" className="min-w-0 flex-1 bg-transparent text-center text-xs opacity-60 outline-none"/><button aria-label="移除图片块" onClick={() => removeBlock(block.id)} className="opacity-40"><X size={13}/></button></div> : block.caption && <figcaption className="mt-2 text-center text-xs opacity-50">{block.caption}</figcaption>}</figure>)}</div>
               {error && <p role="alert" className="mt-6 rounded-xl bg-red-500/10 p-3 text-xs text-red-500">{error}</p>}
             </div></article>
           </> : <div className="m-auto max-w-md p-8 text-center"><NotebookPen size={28} className="mx-auto opacity-25"/><p className="mt-4 font-serif text-xl">选一篇笔记，或新建一篇</p><p className="mt-2 text-xs opacity-40">数学公式、代码、日语振假名和提问都可以写在这里。</p></div>}
