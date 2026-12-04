@@ -131,7 +131,7 @@ test('unattended CC wakes can execute the full registered Lumbre tool set', asyn
   assert.equal(tools.some((tool: any) => tool.name === 'get_location'), false)
   assert.equal(tools.some((tool: any) => tool.name === 'cedar_play'), true)
   assert.equal(tools.some((tool: any) => tool.name === 'cedar_account'), true)
-  assert.equal(tools.some((tool: any) => tool.name === 'view_home_camera'), false)
+  assert.equal(tools.some((tool: any) => tool.name === 'view_home_camera'), true)
 
   const diary = journal.writeDiary({
     date: '2026-09-19', author: 'star', title: 'wake fixture', content: 'before', visibility: 'public',

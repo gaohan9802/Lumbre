@@ -59,6 +59,7 @@ test('green, yellow, red, and black policy decisions fail closed', () => {
   const cedarPlay = registry.getRegisteredTool('cedar_play')!
   const cedarAccount = registry.getRegisteredTool('cedar_account')!
   const nursery = registry.getRegisteredTool('nursery')!
+  const homeCamera = registry.getRegisteredTool('view_home_camera')!
 
   assert.deepEqual(policy.evaluateToolPolicy(read, {}, chat), { allowed: true, level: 'green' })
   assert.deepEqual(policy.evaluateToolPolicy(write, {}, chat), { allowed: true, level: 'yellow' })
@@ -81,13 +82,14 @@ test('green, yellow, red, and black policy decisions fail closed', () => {
   assert.deepEqual(policy.evaluateToolPolicy(cedarAccount, { action: 'delete_save' }, wake), { allowed: true, level: 'red' })
   assert.deepEqual(policy.evaluateToolPolicy(nursery, { command: 'status' }, chat), { allowed: true, level: 'green' })
   assert.deepEqual(policy.evaluateToolPolicy(nursery, { command: 'feed 晚安' }, wake), { allowed: true, level: 'yellow' })
+  assert.deepEqual(policy.evaluateToolPolicy(homeCamera, { direction: 'left' }, wake), { allowed: true, level: 'green' })
 })
 
 test('unattended wake receives every registered tool including CedarToy games', () => {
   const wake = contextModule.createToolContext({ source: 'unattended-wake', actorId: 'wake' })
   const names = registry.toolsForContext(wake).map(tool => tool.name)
-  assert.equal(names.length, registry.registeredToolCount() - 1)
-  assert.equal(names.includes('view_home_camera'), false)
+  assert.equal(names.length, registry.registeredToolCount())
+  assert.equal(names.includes('view_home_camera'), true)
   for (const allowed of ['delete_diary', 'remove_todo', 'update_period', 'read_health_summary', 'set_password', 'bite_otter_nape', 'nursery']) {
     assert.equal(names.includes(allowed), true, allowed)
   }
